@@ -1,4 +1,4 @@
-"""Phase 0 smoke tests verifying package layout and architectural layer boundaries."""
+"""Architectural smoke tests enforcing package layout, layer boundaries, and code hygiene."""
 
 from __future__ import annotations
 
@@ -72,6 +72,29 @@ def test_domain_layer_import_boundaries() -> None:
     assert not violations, f"Domain layer boundary violation: {violations}"
 
 
+def test_infrastructure_layer_import_boundaries() -> None:
+    forbidden_prefixes = (
+        "mediaforge.application",
+        "mediaforge.presentation",
+        "PySide6.QtWidgets",
+        "PySide6.QtGui",
+    )
+    imports = _collect_imports(SRC_ROOT / "infrastructure")
+    violations = [imp for imp in imports if imp.startswith(forbidden_prefixes)]
+    assert not violations, f"Infrastructure layer boundary violation: {violations}"
+
+
+def test_application_layer_import_boundaries() -> None:
+    forbidden_prefixes = (
+        "mediaforge.presentation",
+        "PySide6.QtWidgets",
+        "PySide6.QtGui",
+    )
+    imports = _collect_imports(SRC_ROOT / "application")
+    violations = [imp for imp in imports if imp.startswith(forbidden_prefixes)]
+    assert not violations, f"Application layer boundary violation: {violations}"
+
+
 def test_presentation_layer_import_boundaries() -> None:
     forbidden_prefixes = (
         "sqlite3",
@@ -81,3 +104,17 @@ def test_presentation_layer_import_boundaries() -> None:
     imports = _collect_imports(SRC_ROOT / "presentation")
     violations = [imp for imp in imports if imp.startswith(forbidden_prefixes)]
     assert not violations, f"Presentation layer boundary violation: {violations}"
+
+
+def test_no_raw_print_calls_in_production_code() -> None:
+    violations: list[str] = []
+    for py_file in SRC_ROOT.rglob("*.py"):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "print"
+            ):
+                violations.append(f"{py_file.relative_to(SRC_ROOT)}:{node.lineno}")
+    assert not violations, f"Raw print() calls found in src/mediaforge: {violations}"

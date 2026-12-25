@@ -1,4 +1,9 @@
-"""Managed subprocess runner with process-tree cancellation and timeouts.
+"""Infrastructure process runner public exports."""
 
-Layer rule: All `subprocess` calls must flow through this package via platform adapters.
-"""
+from mediaforge.infrastructure.process.process_runner import (
+    ProcessHandle,
+    ProcessResult,
+    ProcessRunner,
+)
+
+__all__ = ["ProcessHandle", "ProcessResult", "ProcessRunner"]

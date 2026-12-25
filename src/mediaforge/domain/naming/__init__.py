@@ -1,4 +1,6 @@
-"""Domain path/template resolution and filename sanitization rules.
+"""Domain naming and template public exports."""
 
-Layer rule: Pure string/template transformations only; zero filesystem access.
-"""
+from mediaforge.domain.naming.path_sanitizer import PathSanitizer
+from mediaforge.domain.naming.template_engine import TemplateEngine
+
+__all__ = ["PathSanitizer", "TemplateEngine"]

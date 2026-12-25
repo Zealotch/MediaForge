@@ -1,5 +1,14 @@
-"""Domain reliability rules: error classification, retry policy, and circuit breaker.
+"""Domain reliability public exports."""
 
-Layer rule: Pure Python state machines and classifiers; inject settings/clock values
-as explicit parameters rather than reading global config or wall clocks directly.
-"""
+from mediaforge.domain.reliability.circuit_breaker import CircuitBreaker, CircuitState
+from mediaforge.domain.reliability.error_classifier import ClassifiedError, ErrorClassifier
+from mediaforge.domain.reliability.retry_policy import RetryConfig, RetryPolicy
+
+__all__ = [
+    "CircuitBreaker",
+    "CircuitState",
+    "ClassifiedError",
+    "ErrorClassifier",
+    "RetryConfig",
+    "RetryPolicy",
+]

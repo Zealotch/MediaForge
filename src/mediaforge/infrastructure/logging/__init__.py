@@ -1,5 +1,17 @@
-"""Structured logging configuration, secret/cookie redaction, and crash reporting.
+"""Infrastructure logging public exports."""
 
-Layer rule: Provides `logging` setup, rotating file handlers, and UI log sinks.
-Raw `print()` calls are forbidden across production packages.
-"""
+from mediaforge.infrastructure.logging.logger import (
+    SensitiveDataFormatter,
+    clear_log_file,
+    get_logger,
+    setup_logging,
+    write_crash_report,
+)
+
+__all__ = [
+    "SensitiveDataFormatter",
+    "clear_log_file",
+    "get_logger",
+    "setup_logging",
+    "write_crash_report",
+]
