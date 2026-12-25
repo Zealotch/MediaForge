@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
+
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
@@ -92,6 +95,7 @@ SVG_ICONS: dict[str, str] = {
         '<line x1="12" y1="8" x2="12.01" y2="8"/>'
     ),
     "chevron_down": '<polyline points="6 9 12 15 18 9"/>',
+    "chevron_up": '<polyline points="18 15 12 9 6 15"/>',
     "close": '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
     "sidebar_toggle": (
         '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>'
@@ -152,13 +156,39 @@ def render_svg_icon(
     color: str,
     size: int = 18,
     dpr: float = 2.0,
+    active_color: str | None = None,
 ) -> QIcon:
-    """Create a crisp HiDPI `QIcon` for `name` tinted with `color`."""
+    """Create a crisp HiDPI `QIcon` for `name` tinted with `color` (optional hover tint)."""
     icon = QIcon()
-    icon.addPixmap(render_svg_pixmap(name, color=color, size=size, dpr=1.0))
+    icon.addPixmap(render_svg_pixmap(name, color=color, size=size, dpr=1.0), QIcon.Mode.Normal)
     if dpr > 1.0:
-        icon.addPixmap(render_svg_pixmap(name, color=color, size=size, dpr=dpr))
+        icon.addPixmap(
+            render_svg_pixmap(name, color=color, size=size, dpr=dpr),
+            QIcon.Mode.Normal,
+        )
+    if active_color:
+        icon.addPixmap(
+            render_svg_pixmap(name, color=active_color, size=size, dpr=1.0),
+            QIcon.Mode.Active,
+        )
+        if dpr > 1.0:
+            icon.addPixmap(
+                render_svg_pixmap(name, color=active_color, size=size, dpr=dpr),
+                QIcon.Mode.Active,
+            )
     return icon
+
+
+def ensure_svg_asset(name: str, *, color: str) -> str:
+    """Write a theme-tinted SVG icon to temp cache and return a QSS-safe path."""
+    body = SVG_ICONS.get(name, SVG_ICONS["chevron_down"])
+    safe_color = color.lstrip("#").lower()
+    asset_dir = Path(tempfile.gettempdir()) / "mediaforge_theme_icons"
+    asset_dir.mkdir(parents=True, exist_ok=True)
+    target = asset_dir / f"{name}_{safe_color}.svg"
+    if not target.is_file():
+        target.write_text(_SVG_WRAPPER.format(color=color, body=body), encoding="utf-8")
+    return target.as_posix()
 
 
 def clear_icon_cache() -> None:

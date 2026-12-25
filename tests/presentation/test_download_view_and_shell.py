@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+from PySide6.QtCore import QSize
 
 from mediaforge.application import (
     AnalyzerService,
@@ -18,6 +20,7 @@ from mediaforge.application import (
     SettingsService,
 )
 from mediaforge.domain.models import (
+    DownloadJob,
     DownloadStatus,
     FormatSpec,
     MediaInfo,
@@ -147,10 +150,10 @@ def test_download_view_single_playlist_and_quick_download_flows(
     dv = window.download_view
 
     try:
-        # 1) Single Media enqueue flow
+        # 1) Single Media enqueue flow (with Unicode title & playlist_index strip check)
         single_info = MediaInfo(
             media_id="single_1",
-            title="Single Track",
+            title="塵世を見守りて",
             url="https://www.youtube.com/watch?v=single_1",
             uploader="ArtistA",
             channel="ArtistA",
@@ -166,8 +169,14 @@ def test_download_view_single_playlist_and_quick_download_flows(
             ],
         )
         single_pre = {"single_1": PrecheckResult(PrecheckState.NEW, "single_1", "Ready")}
+        dv.single_format_panel.txt_output.setText(os.path.normpath("D:/DOWNLOAD"))
         dv._on_analysis_finished(single_info, single_pre)
         assert dv.stack.currentIndex() == 1
+        assert dv.single_format_panel.chk_playlist_album.isHidden() is True
+        assert dv.playlist_format_panel.chk_playlist_album.isHidden() is False
+        preview_full = dv.single_format_panel.lbl_preview.toolTip()
+        assert "1 - " not in preview_full
+        assert preview_full.endswith(os.path.join("DOWNLOAD", "塵世を見守りて.m4a"))
 
         dv.btn_single_add_queue.click()
         assert len(queue_engine.jobs) == 1
@@ -229,6 +238,53 @@ def test_download_view_single_playlist_and_quick_download_flows(
         dv._on_analysis_finished(quick_info, quick_pre)
         assert dv._quick_download_pending is False
         assert any(j.media_id == "quick_1" for j in queue_engine.jobs)
+    finally:
+        window.close()
+        queue_engine.shutdown()
+
+
+@pytest.mark.ui
+@pytest.mark.integration
+def test_startup_queue_badge_and_sidebar_collapse_button(qtbot: Any, tmp_path: Path) -> None:
+    window, _settings_service, queue_engine = _build_window(tmp_path)
+    qtbot.addWidget(window)
+    try:
+        # Collapse button geometry & crisp icon check
+        btn = window.sidebar.collapse_button
+        assert btn.size() == QSize(28, 28)
+        assert btn.iconSize() == QSize(16, 16)
+        assert not btn.icon().isNull()
+
+        # Persist 2 queued items and simulate startup restore
+        queue_engine._repository.add_many(
+            [
+                DownloadJob(
+                    job_id="boot_1",
+                    media_id="bm1",
+                    source_url="https://example.com/1",
+                    title="Boot 1",
+                    status=DownloadStatus.QUEUED,
+                ),
+                DownloadJob(
+                    job_id="boot_2",
+                    media_id="bm2",
+                    source_url="https://example.com/2",
+                    title="Boot 2",
+                    status=DownloadStatus.QUEUED,
+                ),
+            ]
+        )
+        restored = queue_engine.restore_persisted_queue()
+        window.notify_restored_queue(restored)
+
+        assert restored == 2
+        assert window.sidebar.queue_badge.text() == "2"
+        assert not window.sidebar.queue_badge.isHidden()
+
+        # Badge stays visible in collapsed mode too
+        window.sidebar.set_collapsed(True)
+        assert window.sidebar.queue_badge.text() == "2"
+        assert not window.sidebar.queue_badge.isHidden()
     finally:
         window.close()
         queue_engine.shutdown()

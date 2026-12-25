@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from PySide6.QtWidgets import QWidget
+from PySide6.QtGui import QPalette
+from PySide6.QtWidgets import QApplication, QWidget
 
 from mediaforge.presentation.theme import (
     DARK_TOKENS,
@@ -14,6 +15,7 @@ from mediaforge.presentation.theme import (
     ThemeManager,
     build_stylesheet,
     clear_icon_cache,
+    ensure_svg_asset,
     render_svg_icon,
     render_svg_pixmap,
 )
@@ -30,11 +32,21 @@ def test_dark_and_light_stylesheets_generate_distinct_qss() -> None:
     for selector in (
         "QMainWindow",
         'QPushButton[variant="primary"]',
+        'QPushButton[variant="subtle_danger"]',
         "QScrollBar:vertical",
-        "QComboBox",
-        "QListView",
+        "QComboBox::down-arrow",
+        "QSpinBox::up-arrow",
+        "QSpinBox::down-arrow",
+        "QScrollArea",
+        'QListWidget[role="settings_nav"]::item:selected',
+        "QListView::viewport",
     ):
         assert selector in dark_qss
+
+    chevron_path = ensure_svg_asset("chevron_down", color=DARK_TOKENS.text_secondary)
+    chevron_up_path = ensure_svg_asset("chevron_up", color=DARK_TOKENS.text_secondary)
+    assert chevron_path.endswith(".svg")
+    assert chevron_up_path.endswith(".svg")
 
 
 @pytest.mark.ui
@@ -63,8 +75,17 @@ def test_theme_manager_toggle_and_toast_manager_no_signal_leak(qtbot: Any) -> No
 
     tm.toggle()
     assert tm.theme_name == "light"
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    assert app.palette().color(QPalette.ColorRole.Window).name().lower() == (
+        LIGHT_TOKENS.bg_canvas.lower()
+    )
+
     tm.toggle()
     assert tm.theme_name == "dark"
+    assert app.palette().color(QPalette.ColorRole.Window).name().lower() == (
+        DARK_TOKENS.bg_canvas.lower()
+    )
     assert received == ["light", "dark"]
 
     host = QWidget()
@@ -78,6 +99,10 @@ def test_theme_manager_toggle_and_toast_manager_no_signal_leak(qtbot: Any) -> No
 
     assert toasts.is_showing is True
     assert toasts.pending_count == 1
+    expected_x = max(20, (host.width() - toasts.banner.width()) // 2)
+    expected_y = max(20, host.height() - toasts.banner.height() - 20)
+    assert abs(toasts.banner.x() - expected_x) <= 1
+    assert abs(toasts.banner.y() - expected_y) <= 1
 
     # Wait until first toast finishes fading out and second toast starts showing
     qtbot.waitUntil(lambda: toasts.pending_count == 0 and toasts.is_showing, timeout=2500)

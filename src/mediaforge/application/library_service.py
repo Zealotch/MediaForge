@@ -145,20 +145,28 @@ class LibraryService(QObject):
 
         self._pool.start(_CallableTask(_work))
 
-    def fetch_thumbnail_async(self, media_id: str, url: str) -> None:
-        if not media_id or not url:
+    def request_thumbnail(self, media_id: str, url: str = "") -> None:
+        """Load cached thumbnail (or download if `url` provided) off-thread."""
+        if not media_id:
             return
 
         def _work() -> None:
-            data = self._thumbnail_fetcher.fetch(
-                media_id,
-                url,
-                cancel_event=self._cancel_event,
+            data = (
+                self._thumbnail_fetcher.fetch(
+                    media_id,
+                    url,
+                    cancel_event=self._cancel_event,
+                )
+                if url
+                else self._thumbnail_fetcher.get_cached_bytes(media_id)
             )
             if data is not None and not self._cancel_event.is_set():
                 self._thumb_raw.emit(media_id, data)
 
         self._pool.start(_CallableTask(_work))
+
+    def fetch_thumbnail_async(self, media_id: str, url: str) -> None:
+        self.request_thumbnail(media_id, url)
 
     def delete_history_item(self, job_id: str) -> bool:
         return self._repository.delete(job_id)

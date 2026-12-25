@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Signal
 
 from mediaforge.domain.models.profile import DownloadProfile
 from mediaforge.infrastructure.logging.logger import clear_log_file
+from mediaforge.infrastructure.platform.platform_ops import PlatformOps
 from mediaforge.infrastructure.storage.app_paths import AppPaths
 from mediaforge.infrastructure.storage.atomic_io import atomic_write_json
 from mediaforge.infrastructure.storage.cache_store import CacheStore
@@ -69,6 +70,11 @@ class SettingsService(QObject):
     def get_theme_name(self) -> str:
         raw = str(self._settings.get("interface", "theme", "dark")).strip().lower()
         return "light" if raw == "light" else "dark"
+
+    @staticmethod
+    def apply_native_window_theme(hwnd: int, is_dark: bool) -> None:
+        """Delegate native OS titlebar dark/light theming cleanly through PlatformOps."""
+        PlatformOps.apply_window_theme(hwnd, is_dark)
 
     # --- UI State (replaces legacy QSettings Windows Registry sprawl) ---
 

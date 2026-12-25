@@ -60,8 +60,13 @@ _ALLOWED_UPDATE_COLUMNS: frozenset[str] = frozenset(
 _SORT_CLAUSES: dict[str, str] = {
     "recent": "datetime(created_at) DESC",
     "Recently Added": "datetime(created_at) DESC",
+    "Newest": "datetime(created_at) DESC",
+    "oldest": "datetime(created_at) ASC",
+    "Oldest": "datetime(created_at) ASC",
     "title_asc": "title COLLATE NOCASE ASC",
+    "Title": "title COLLATE NOCASE ASC",
     "Title A-Z": "title COLLATE NOCASE ASC",
+    "Size": "COALESCE(file_size, 0) DESC",
     "title_desc": "title COLLATE NOCASE DESC",
     "Title Z-A": "title COLLATE NOCASE DESC",
     "artist_asc": "artist COLLATE NOCASE ASC, uploader COLLATE NOCASE ASC",

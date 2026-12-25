@@ -47,6 +47,7 @@ class ToastBanner(QFrame):
 
         self._btn_close = QToolButton(self)
         self._btn_close.setProperty("variant", "ghost")
+        self._btn_close.setProperty("icon_only", True)
         self._btn_close.setFixedSize(24, 24)
         self._btn_close.clicked.connect(self.fade_out)
 
@@ -125,7 +126,7 @@ class ToastBanner(QFrame):
 
 
 class ToastManager(QObject):
-    """Queues and positions non-overlapping toast banners at the bottom-right of a window."""
+    """Queues and positions non-overlapping toast banners at the bottom-center of a window."""
 
     def __init__(self, host: QWidget, theme_manager: ThemeManager) -> None:
         super().__init__(host)
@@ -135,6 +136,10 @@ class ToastManager(QObject):
         self._queue: deque[tuple[str, str, int]] = deque()
         self._showing = False
         host.installEventFilter(self)
+
+    @property
+    def banner(self) -> ToastBanner:
+        return self._banner
 
     @property
     def is_showing(self) -> bool:
@@ -171,7 +176,7 @@ class ToastManager(QObject):
     def _reposition(self) -> None:
         margin = 20
         self._banner.adjustSize()
-        x = max(margin, self._host.width() - self._banner.width() - margin)
+        x = max(margin, (self._host.width() - self._banner.width()) // 2)
         y = max(margin, self._host.height() - self._banner.height() - margin)
         self._banner.move(x, y)
 

@@ -89,6 +89,12 @@ class ThumbnailFetcher:
             if own_event is not None:
                 own_event.set()
 
+    def get_cached_bytes(self, media_id: str) -> bytes | None:
+        """Read already-cached thumbnail bytes from disk if present."""
+        if not media_id:
+            return None
+        return self._read_cached(media_id)
+
     def _read_cached(self, media_id: str) -> bytes | None:
         path = self._cache.find_cached_thumbnail(media_id)
         if path is None:

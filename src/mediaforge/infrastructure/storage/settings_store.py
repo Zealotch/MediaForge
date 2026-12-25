@@ -23,6 +23,7 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
         "default_quality": "1080p",
         "queue_mode": "fast",
         "max_concurrency": 2,
+        "auto_resume_on_startup": False,
         "existing_file_behavior": "Skip",
         "prepend_playlist_index": True,
     },

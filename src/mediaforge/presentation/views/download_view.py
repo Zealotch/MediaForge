@@ -36,7 +36,7 @@ from mediaforge.presentation.models.playlist_model import (
 from mediaforge.presentation.theme.icons import render_svg_icon
 from mediaforge.presentation.theme.theme_manager import ThemeManager
 from mediaforge.presentation.theme.tokens import ThemeTokens
-from mediaforge.presentation.widgets.common import EmptyStateWidget, StatusPill, repolish
+from mediaforge.presentation.widgets.common import DropZoneEmptyCard, StatusPill, repolish
 from mediaforge.presentation.widgets.format_panel import FormatPanel
 
 
@@ -84,12 +84,16 @@ class DownloadView(QWidget):
         self._apply_theme(self._theme.tokens)
 
     def _build_ui(self) -> None:
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setProperty("surface", "canvas")
+
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 20, 24, 20)
         root.setSpacing(16)
 
         # --- Hero URL Command Bar ---
         hero = QFrame(self)
+        hero.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         hero.setProperty("surface", "card")
         hero_layout = QVBoxLayout(hero)
         hero_layout.setContentsMargins(16, 14, 16, 14)
@@ -111,6 +115,8 @@ class DownloadView(QWidget):
 
         self.btn_paste = QToolButton(hero)
         self.btn_paste.setProperty("variant", "secondary")
+        self.btn_paste.setProperty("icon_only", True)
+        self.btn_paste.setFixedSize(34, 34)
         self.btn_paste.setToolTip("Paste from Clipboard")
         self.btn_paste.clicked.connect(self._paste_from_clipboard)
 
@@ -138,21 +144,14 @@ class DownloadView(QWidget):
 
         # --- Content Body Stack ---
         self.stack = QStackedWidget(self)
+        self.stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.stack.setProperty("surface", "canvas")
         root.addWidget(self.stack, stretch=1)
 
-        # Page 0: Empty State
-        self.empty_state = EmptyStateWidget(
-            self._theme,
-            icon_name="download",
-            title="Ready to Download",
-            subtitle=(
-                "Paste a video, audio, or playlist URL above — or drag and drop links "
-                "anywhere on this window.\n"
-                "Press Ctrl+L to focus the URL bar and Ctrl+Enter to analyze."
-            ),
-            parent=self,
-        )
-        self.stack.addWidget(self.empty_state)
+        # Page 0: Anchored Drop-Zone Empty State
+        self.drop_zone = DropZoneEmptyCard(self._theme, parent=self)
+        self.empty_state = self.drop_zone
+        self.stack.addWidget(self.drop_zone)
 
         # Page 1: Single Media View
         self._build_single_page()
@@ -164,14 +163,18 @@ class DownloadView(QWidget):
 
     def _build_single_page(self) -> None:
         scroll = QScrollArea(self)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
         container = QWidget(scroll)
+        container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        container.setProperty("surface", "canvas")
         layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
 
         # Media Preview Card
         card = QFrame(container)
+        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         card.setProperty("surface", "card")
         card_layout = QHBoxLayout(card)
         card_layout.setContentsMargins(16, 16, 16, 16)
@@ -221,8 +224,9 @@ class DownloadView(QWidget):
         )
         layout.addWidget(self.single_format_panel)
 
-        # Action Row
+        # Action Row (centered)
         actions = QHBoxLayout()
+        actions.setSpacing(12)
         actions.addStretch()
         self.btn_single_add_queue = QPushButton("Add to Queue", container)
         self.btn_single_add_queue.setProperty("variant", "secondary")
@@ -234,6 +238,7 @@ class DownloadView(QWidget):
 
         actions.addWidget(self.btn_single_add_queue)
         actions.addWidget(self.btn_single_download)
+        actions.addStretch()
         layout.addLayout(actions)
         layout.addStretch()
 
@@ -242,12 +247,15 @@ class DownloadView(QWidget):
 
     def _build_playlist_page(self) -> None:
         page = QWidget(self)
+        page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        page.setProperty("surface", "canvas")
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
 
         # Playlist Header
         header_card = QFrame(page)
+        header_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         header_card.setProperty("surface", "card")
         h_layout = QHBoxLayout(header_card)
         h_layout.setContentsMargins(16, 12, 16, 12)
@@ -326,9 +334,9 @@ class DownloadView(QWidget):
         )
         layout.addWidget(self.playlist_format_panel)
 
-        # Sticky Bottom Action Bar
+        # Sticky Bottom Action Bar (centered)
         bottom = QHBoxLayout()
-        bottom.setSpacing(10)
+        bottom.setSpacing(12)
         bottom.addStretch()
 
         self.btn_pl_add_queue = QPushButton("Add 0 Selected to Queue", page)
@@ -343,6 +351,7 @@ class DownloadView(QWidget):
 
         bottom.addWidget(self.btn_pl_add_queue)
         bottom.addWidget(self.btn_pl_download_now)
+        bottom.addStretch()
         layout.addLayout(bottom)
 
         # Wire playlist controls

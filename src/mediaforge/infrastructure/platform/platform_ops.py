@@ -160,3 +160,21 @@ class PlatformOps:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
         except Exception as exc:
             logger.debug("Failed to set AppUserModelID %s: %s", app_id, exc)
+
+    @staticmethod
+    def apply_window_theme(hwnd: int, is_dark: bool) -> None:
+        """Best-effort Windows DWM immersive dark/light titlebar sync; no-op on non-Windows."""
+        if sys.platform != "win32" or hwnd <= 0:
+            return
+        try:
+            import ctypes
+
+            dwmapi = ctypes.windll.dwmapi
+            value = ctypes.c_int(1 if is_dark else 0)
+            size = ctypes.sizeof(value)
+            # DWMWA_USE_IMMERSIVE_DARK_MODE: 20 on Win10 20H1+/Win11, fallback 19 on older Win10
+            res = dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 20, ctypes.byref(value), size)
+            if res != 0:
+                dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 19, ctypes.byref(value), size)
+        except Exception as exc:
+            logger.debug("Could not apply DWM window theme (hwnd=%s): %s", hwnd, exc)

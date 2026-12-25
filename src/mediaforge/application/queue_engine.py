@@ -277,6 +277,28 @@ class QueueEngine(QObject):
         self._is_running = True
         self._dispatch()
 
+    def start_job(self, job_id: str) -> None:
+        """Prioritize and immediately start a specific queued or paused job."""
+        job = self.get_job(job_id)
+        if job is None or job.job_id in self._active_workers:
+            return
+        if job.status == DownloadStatus.PAUSED:
+            job.status = DownloadStatus.QUEUED
+            self._repository.update_status(job_id, DownloadStatus.QUEUED)
+            self.job_updated.emit(job_id)
+        if job.status == DownloadStatus.QUEUED:
+            self.reorder_job(job_id, 0)
+            self._is_running = True
+            self._dispatch()
+
+    def reset_circuit_breaker(self) -> None:
+        """Manually reset a tripped circuit breaker and resume queue dispatch."""
+        self._circuit_breaker.reset()
+        self._circuit_notified_open = False
+        self.circuit_breaker_changed.emit(False, 0.0)
+        self._is_running = True
+        self._dispatch()
+
     def pause_job(self, job_id: str) -> None:
         """Pause a single active, queued, or retrying job (preserving `.part` files)."""
         job = self.get_job(job_id)

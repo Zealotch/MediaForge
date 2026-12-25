@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -67,6 +69,7 @@ class FormatPanel(QFrame):
         self._audio_formats: list[FormatSpec] = []
         self._updating_ui = False
 
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setProperty("surface", "card")
         self._build_ui()
 
@@ -94,6 +97,8 @@ class FormatPanel(QFrame):
 
         self.btn_customize = QToolButton(self)
         self.btn_customize.setProperty("variant", "secondary")
+        self.btn_customize.setProperty("icon_only", True)
+        self.btn_customize.setFixedSize(32, 32)
         self.btn_customize.setToolTip("Customize Profile")
         self.btn_customize.clicked.connect(
             lambda: self.customize_profile_requested.emit(self.combo_profile.currentText())
@@ -152,7 +157,8 @@ class FormatPanel(QFrame):
         self.chk_playlist_album = QCheckBox("Playlist as Album", self)
         self.chk_metadata.setChecked(True)
         self.chk_cover.setChecked(True)
-        self.chk_playlist_album.setChecked(True)
+        self.chk_playlist_album.setChecked(self._is_playlist_mode)
+        self.chk_playlist_album.setVisible(self._is_playlist_mode)
 
         self.chk_metadata.toggled.connect(self._on_manual_change)
         self.chk_cover.toggled.connect(self._on_manual_change)
@@ -170,11 +176,16 @@ class FormatPanel(QFrame):
         lbl_out = QLabel("Save to", self)
         lbl_out.setProperty("role", "subtitle")
         self.txt_output = QLineEdit(self)
-        self.txt_output.setPlaceholderText(self._settings.get_default_download_dir())
+        default_dl_dir = self._settings.get_default_download_dir()
+        self.txt_output.setPlaceholderText(
+            os.path.normpath(default_dl_dir) if default_dl_dir else ""
+        )
         self.txt_output.textChanged.connect(self._on_manual_change)
 
         self.btn_browse = QToolButton(self)
         self.btn_browse.setProperty("variant", "secondary")
+        self.btn_browse.setProperty("icon_only", True)
+        self.btn_browse.setFixedSize(32, 32)
         self.btn_browse.setToolTip("Choose Output Folder")
         self.btn_browse.clicked.connect(self._browse_output)
 
@@ -298,13 +309,24 @@ class FormatPanel(QFrame):
             filename_tmpl = str(self._settings.get_setting("storage", "filename_template", ""))
             root_dir = sel.output_dir or self._settings.get_default_download_dir()
 
+        if root_dir:
+            root_dir = os.path.normpath(root_dir)
+
+        is_playlist = self._is_playlist_mode or (
+            self._media_info is not None and self._media_info.is_playlist
+        )
+        if not is_playlist and filename_tmpl:
+            filename_tmpl = (
+                TemplateEngine.strip_playlist_index(filename_tmpl) or "%(title)s.%(ext)s"
+            )
+
         ext = (
             sel.audio_format
             if sel.media_type == MediaType.AUDIO and sel.audio_format
             else (prof.video_container if prof else "mp4")
         )
         if self._media_info is not None:
-            ctx = {
+            ctx: dict[str, object] = {
                 "title": self._media_info.title,
                 "id": self._media_info.media_id,
                 "artist": self._media_info.artist,
@@ -314,17 +336,19 @@ class FormatPanel(QFrame):
                 "playlist_title": (
                     self._media_info.playlist_info.title if self._media_info.playlist_info else ""
                 ),
-                "playlist_index": 1,
                 "ext": ext,
             }
+            if is_playlist:
+                ctx["playlist_index"] = 1
             fallback_title = self._media_info.title
         else:
             ctx = {
                 "title": "Track Title",
                 "artist": "Artist",
                 "album": "Album",
-                "playlist_index": 1,
             }
+            if is_playlist:
+                ctx["playlist_index"] = 1
             fallback_title = "Track Title"
 
         preview = TemplateEngine.resolve_preview_path(
@@ -360,8 +384,10 @@ class FormatPanel(QFrame):
             self._match_profile_format(prof)
             self.chk_metadata.setChecked(prof.metadata_enabled)
             self.chk_cover.setChecked(prof.cover_enabled)
-            self.chk_playlist_album.setChecked(prof.use_playlist_as_album)
-            self.txt_output.setText(prof.output_dir)
+            self.chk_playlist_album.setChecked(
+                prof.use_playlist_as_album if self._is_playlist_mode else False
+            )
+            self.txt_output.setText(os.path.normpath(prof.output_dir) if prof.output_dir else "")
             self._updating_ui = False
 
         self.update_preview()
@@ -392,7 +418,7 @@ class FormatPanel(QFrame):
         start_dir = self.txt_output.text().strip() or self._settings.get_default_download_dir()
         chosen = QFileDialog.getExistingDirectory(self, "Select Output Folder", start_dir)
         if chosen:
-            self.txt_output.setText(chosen)
+            self.txt_output.setText(os.path.normpath(chosen))
 
     def _populate_formats(self) -> None:
         self.combo_format.clear()
