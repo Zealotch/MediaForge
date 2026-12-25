@@ -1,4 +1,5 @@
-"""Top-level feature views (Download, Queue, History, Library, Settings, Profile Editor).
+"""Presentation views public exports."""
 
-Layer rule: Thin presentation views delegating all work to `application` services.
-"""
+from mediaforge.presentation.views.download_view import DownloadView
+
+__all__ = ["DownloadView"]

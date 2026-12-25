@@ -1,4 +1,5 @@
-"""Custom `QStyledItemDelegate` renderers for high-FPS virtualized lists and card grids.
+"""Presentation delegates public exports."""
 
-Layer rule: Pure QPainter rendering using theme tokens; zero I/O inside `paint()`.
-"""
+from mediaforge.presentation.delegates.playlist_delegate import PlaylistItemDelegate
+
+__all__ = ["PlaylistItemDelegate"]

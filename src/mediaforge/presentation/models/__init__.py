@@ -1,4 +1,9 @@
-"""Qt Model/View data models (`QAbstractListModel` / `QSortFilterProxyModel`).
+"""Presentation models public exports."""
 
-Layer rule: Virtualized list/grid models for Queue, Playlist, History, and Library.
-"""
+from mediaforge.presentation.models.playlist_model import (
+    PlaylistFilterProxyModel,
+    PlaylistListModel,
+    PlaylistRoles,
+)
+
+__all__ = ["PlaylistFilterProxyModel", "PlaylistListModel", "PlaylistRoles"]

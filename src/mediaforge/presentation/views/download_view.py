@@ -1,0 +1,641 @@
+"""Download & virtualized Playlist workspace view."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QStringListModel, Qt, Signal
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QCompleter,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListView,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from mediaforge.application.analyzer_service import AnalyzerService
+from mediaforge.application.job_factory import JobFactory
+from mediaforge.application.library_service import LibraryService
+from mediaforge.application.queue_engine import QueueEngine
+from mediaforge.application.settings_service import SettingsService
+from mediaforge.domain.models import MediaInfo, PrecheckResult, PrecheckState
+from mediaforge.presentation.delegates.playlist_delegate import PlaylistItemDelegate
+from mediaforge.presentation.models.playlist_model import (
+    PlaylistFilterProxyModel,
+    PlaylistListModel,
+)
+from mediaforge.presentation.theme.icons import render_svg_icon
+from mediaforge.presentation.theme.theme_manager import ThemeManager
+from mediaforge.presentation.theme.tokens import ThemeTokens
+from mediaforge.presentation.widgets.common import EmptyStateWidget, StatusPill, repolish
+from mediaforge.presentation.widgets.format_panel import FormatPanel
+
+
+def _format_duration(seconds: int) -> str:
+    if seconds <= 0:
+        return "Live / Unknown"
+    hrs, rem = divmod(seconds, 3600)
+    mins, secs = divmod(rem, 60)
+    if hrs > 0:
+        return f"{hrs}:{mins:02d}:{secs:02d}"
+    return f"{mins:02d}:{secs:02d}"
+
+
+class DownloadView(QWidget):
+    """Primary workspace for URL analysis, single-media download, and virtualized playlists."""
+
+    toast_requested = Signal(str, str)  # (message, level)
+    navigate_to_queue = Signal()
+    customize_profile_requested = Signal(str)  # profile_name
+
+    def __init__(
+        self,
+        analyzer_service: AnalyzerService,
+        queue_engine: QueueEngine,
+        library_service: LibraryService,
+        settings_service: SettingsService,
+        theme_manager: ThemeManager,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._analyzer = analyzer_service
+        self._queue = queue_engine
+        self._library = library_service
+        self._settings = settings_service
+        self._theme = theme_manager
+
+        self._current_media: MediaInfo | None = None
+        self._current_prechecks: dict[str, PrecheckResult] = {}
+        self._is_analyzing = False
+        self._quick_download_pending = False
+
+        self._build_ui()
+        self._wire_signals()
+        self._refresh_url_completer()
+        self._apply_theme(self._theme.tokens)
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 20, 24, 20)
+        root.setSpacing(16)
+
+        # --- Hero URL Command Bar ---
+        hero = QFrame(self)
+        hero.setProperty("surface", "card")
+        hero_layout = QVBoxLayout(hero)
+        hero_layout.setContentsMargins(16, 14, 16, 14)
+        hero_layout.setSpacing(10)
+
+        bar_row = QHBoxLayout()
+        bar_row.setSpacing(8)
+
+        self.txt_url = QLineEdit(hero)
+        self.txt_url.setPlaceholderText("Paste a YouTube or media URL to analyze (Ctrl+L)...")
+        self.txt_url.setClearButtonEnabled(True)
+        self.txt_url.returnPressed.connect(self.trigger_analyze)
+
+        self._completer_model = QStringListModel(self)
+        self._completer = QCompleter(self._completer_model, self)
+        self._completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self._completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        self.txt_url.setCompleter(self._completer)
+
+        self.btn_paste = QToolButton(hero)
+        self.btn_paste.setProperty("variant", "secondary")
+        self.btn_paste.setToolTip("Paste from Clipboard")
+        self.btn_paste.clicked.connect(self._paste_from_clipboard)
+
+        self.btn_analyze = QPushButton("Analyze", hero)
+        self.btn_analyze.setProperty("variant", "primary")
+        self.btn_analyze.setMinimumWidth(104)
+        self.btn_analyze.clicked.connect(self._on_analyze_button_clicked)
+
+        self.btn_quick_dl = QPushButton("Quick Download", hero)
+        self.btn_quick_dl.setProperty("variant", "secondary")
+        self.btn_quick_dl.clicked.connect(self.trigger_quick_download)
+
+        bar_row.addWidget(self.txt_url, stretch=1)
+        bar_row.addWidget(self.btn_paste)
+        bar_row.addWidget(self.btn_analyze)
+        bar_row.addWidget(self.btn_quick_dl)
+        hero_layout.addLayout(bar_row)
+
+        self.progress_analyze = QProgressBar(hero)
+        self.progress_analyze.setRange(0, 0)
+        self.progress_analyze.setVisible(False)
+        hero_layout.addWidget(self.progress_analyze)
+
+        root.addWidget(hero)
+
+        # --- Content Body Stack ---
+        self.stack = QStackedWidget(self)
+        root.addWidget(self.stack, stretch=1)
+
+        # Page 0: Empty State
+        self.empty_state = EmptyStateWidget(
+            self._theme,
+            icon_name="download",
+            title="Ready to Download",
+            subtitle=(
+                "Paste a video, audio, or playlist URL above — or drag and drop links "
+                "anywhere on this window.\n"
+                "Press Ctrl+L to focus the URL bar and Ctrl+Enter to analyze."
+            ),
+            parent=self,
+        )
+        self.stack.addWidget(self.empty_state)
+
+        # Page 1: Single Media View
+        self._build_single_page()
+
+        # Page 2: Virtualized Playlist View
+        self._build_playlist_page()
+
+        self.stack.setCurrentIndex(0)
+
+    def _build_single_page(self) -> None:
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        container = QWidget(scroll)
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(16)
+
+        # Media Preview Card
+        card = QFrame(container)
+        card.setProperty("surface", "card")
+        card_layout = QHBoxLayout(card)
+        card_layout.setContentsMargins(16, 16, 16, 16)
+        card_layout.setSpacing(18)
+
+        self.lbl_thumb = QLabel("No Preview", card)
+        self.lbl_thumb.setFixedSize(240, 135)
+        self.lbl_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_thumb.setProperty("surface", "elevated")
+
+        meta_col = QVBoxLayout()
+        meta_col.setSpacing(6)
+
+        self.lbl_single_title = QLabel("-", card)
+        self.lbl_single_title.setProperty("role", "section")
+        self.lbl_single_title.setWordWrap(True)
+
+        self.lbl_single_channel = QLabel("-", card)
+        self.lbl_single_channel.setProperty("role", "subtitle")
+
+        pills_row = QHBoxLayout()
+        pills_row.setSpacing(8)
+        self.pill_duration = StatusPill("00:00", variant="neutral", parent=card)
+        self.pill_single_precheck = StatusPill("Ready", variant="accent", parent=card)
+        pills_row.addWidget(self.pill_duration)
+        pills_row.addWidget(self.pill_single_precheck)
+        pills_row.addStretch()
+
+        meta_col.addWidget(self.lbl_single_title)
+        meta_col.addWidget(self.lbl_single_channel)
+        meta_col.addLayout(pills_row)
+        meta_col.addStretch()
+
+        card_layout.addWidget(self.lbl_thumb, alignment=Qt.AlignmentFlag.AlignTop)
+        card_layout.addLayout(meta_col, stretch=1)
+        layout.addWidget(card)
+
+        # Single Media Format Panel
+        self.single_format_panel = FormatPanel(
+            self._settings,
+            self._theme,
+            is_playlist_mode=False,
+            parent=container,
+        )
+        self.single_format_panel.customize_profile_requested.connect(
+            self.customize_profile_requested.emit
+        )
+        layout.addWidget(self.single_format_panel)
+
+        # Action Row
+        actions = QHBoxLayout()
+        actions.addStretch()
+        self.btn_single_add_queue = QPushButton("Add to Queue", container)
+        self.btn_single_add_queue.setProperty("variant", "secondary")
+        self.btn_single_add_queue.clicked.connect(lambda: self._enqueue_single(start_now=False))
+
+        self.btn_single_download = QPushButton("Download Now", container)
+        self.btn_single_download.setProperty("variant", "primary")
+        self.btn_single_download.clicked.connect(lambda: self._enqueue_single(start_now=True))
+
+        actions.addWidget(self.btn_single_add_queue)
+        actions.addWidget(self.btn_single_download)
+        layout.addLayout(actions)
+        layout.addStretch()
+
+        scroll.setWidget(container)
+        self.stack.addWidget(scroll)
+
+    def _build_playlist_page(self) -> None:
+        page = QWidget(self)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+
+        # Playlist Header
+        header_card = QFrame(page)
+        header_card.setProperty("surface", "card")
+        h_layout = QHBoxLayout(header_card)
+        h_layout.setContentsMargins(16, 12, 16, 12)
+        h_layout.setSpacing(12)
+
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        self.lbl_pl_title = QLabel("Playlist", header_card)
+        self.lbl_pl_title.setProperty("role", "section")
+        self.lbl_pl_stats = QLabel("0 items", header_card)
+        self.lbl_pl_stats.setProperty("role", "subtitle")
+        title_col.addWidget(self.lbl_pl_title)
+        title_col.addWidget(self.lbl_pl_stats)
+
+        self.pill_pl_selected = StatusPill("Selected: 0 / 0", variant="accent", parent=header_card)
+        self.btn_toggle_pl_opts = QPushButton("Download Options", header_card)
+        self.btn_toggle_pl_opts.setProperty("variant", "secondary")
+        self.btn_toggle_pl_opts.setCheckable(True)
+        self.btn_toggle_pl_opts.setChecked(True)
+        self.btn_toggle_pl_opts.toggled.connect(self._toggle_playlist_options)
+
+        h_layout.addLayout(title_col, stretch=1)
+        h_layout.addWidget(self.pill_pl_selected)
+        h_layout.addWidget(self.btn_toggle_pl_opts)
+        layout.addWidget(header_card)
+
+        # Search & Filter Toolbar
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(8)
+        self.txt_pl_search = QLineEdit(page)
+        self.txt_pl_search.setPlaceholderText("Filter playlist by title or artist...")
+        self.txt_pl_search.setClearButtonEnabled(True)
+
+        self.cmb_pl_filter = QComboBox(page)
+        self.cmb_pl_filter.addItems(["All", "New Only", "Downloaded", "In Queue"])
+
+        self.btn_pl_select_new = QPushButton("Select New", page)
+        self.btn_pl_select_new.setProperty("variant", "ghost")
+        self.btn_pl_select_all = QPushButton("Select All", page)
+        self.btn_pl_select_all.setProperty("variant", "ghost")
+        self.btn_pl_clear = QPushButton("Clear", page)
+        self.btn_pl_clear.setProperty("variant", "ghost")
+
+        toolbar.addWidget(self.txt_pl_search, stretch=1)
+        toolbar.addWidget(self.cmb_pl_filter)
+        toolbar.addWidget(self.btn_pl_select_new)
+        toolbar.addWidget(self.btn_pl_select_all)
+        toolbar.addWidget(self.btn_pl_clear)
+        layout.addLayout(toolbar)
+
+        # Virtualized QListView
+        self.playlist_model = PlaylistListModel(self)
+        self.playlist_proxy = PlaylistFilterProxyModel(self)
+        self.playlist_proxy.setSourceModel(self.playlist_model)
+        self.playlist_delegate = PlaylistItemDelegate(self._theme.tokens, self)
+
+        self.playlist_list = QListView(page)
+        self.playlist_list.setProperty("surface", "card")
+        self.playlist_list.setModel(self.playlist_proxy)
+        self.playlist_list.setItemDelegate(self.playlist_delegate)
+        self.playlist_list.setUniformItemSizes(True)
+        self.playlist_list.setMouseTracking(True)
+        self.playlist_list.setSelectionMode(QListView.SelectionMode.SingleSelection)
+        self.playlist_list.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
+        layout.addWidget(self.playlist_list, stretch=1)
+
+        # Docked/Collapsible Playlist FormatPanel
+        self.playlist_format_panel = FormatPanel(
+            self._settings,
+            self._theme,
+            is_playlist_mode=True,
+            parent=page,
+        )
+        self.playlist_format_panel.customize_profile_requested.connect(
+            self.customize_profile_requested.emit
+        )
+        layout.addWidget(self.playlist_format_panel)
+
+        # Sticky Bottom Action Bar
+        bottom = QHBoxLayout()
+        bottom.setSpacing(10)
+        bottom.addStretch()
+
+        self.btn_pl_add_queue = QPushButton("Add 0 Selected to Queue", page)
+        self.btn_pl_add_queue.setProperty("variant", "secondary")
+        self.btn_pl_add_queue.setEnabled(False)
+        self.btn_pl_add_queue.clicked.connect(lambda: self._enqueue_playlist(start_now=False))
+
+        self.btn_pl_download_now = QPushButton("Download 0 Selected Now", page)
+        self.btn_pl_download_now.setProperty("variant", "primary")
+        self.btn_pl_download_now.setEnabled(False)
+        self.btn_pl_download_now.clicked.connect(lambda: self._enqueue_playlist(start_now=True))
+
+        bottom.addWidget(self.btn_pl_add_queue)
+        bottom.addWidget(self.btn_pl_download_now)
+        layout.addLayout(bottom)
+
+        # Wire playlist controls
+        self.txt_pl_search.textChanged.connect(self.playlist_proxy.set_search_text)
+        self.cmb_pl_filter.currentTextChanged.connect(self.playlist_proxy.set_status_filter)
+        self.btn_pl_select_new.clicked.connect(
+            lambda: self.playlist_model.select_new_only(self.playlist_proxy.visible_source_rows())
+        )
+        self.btn_pl_select_all.clicked.connect(
+            lambda: self.playlist_model.select_all(self.playlist_proxy.visible_source_rows())
+        )
+        self.btn_pl_clear.clicked.connect(self.playlist_model.deselect_all)
+        self.playlist_model.selection_count_changed.connect(self._on_playlist_selection_changed)
+
+        self.stack.addWidget(page)
+
+    def _wire_signals(self) -> None:
+        self._analyzer.analysis_started.connect(self._on_analysis_started)
+        self._analyzer.analysis_finished.connect(self._on_analysis_finished)
+        self._analyzer.analysis_failed.connect(self._on_analysis_failed)
+        self._library.thumbnail_ready.connect(self._on_thumbnail_ready)
+        self._settings.url_history_changed.connect(self._refresh_url_completer)
+        self._theme.theme_applied.connect(self._apply_theme)
+
+    def _apply_theme(self, tokens: ThemeTokens) -> None:
+        self.btn_paste.setIcon(render_svg_icon("paste", color=tokens.text_primary, size=15))
+        self.btn_quick_dl.setIcon(render_svg_icon("sparkles", color=tokens.accent, size=15))
+        self.btn_toggle_pl_opts.setIcon(
+            render_svg_icon("sliders", color=tokens.text_secondary, size=14)
+        )
+        self.playlist_delegate.set_tokens(tokens)
+        self.playlist_list.viewport().update()
+
+    def _refresh_url_completer(self) -> None:
+        self._completer_model.setStringList(self._settings.get_url_history())
+
+    # --- Public Helpers ---
+
+    def focus_url_input(self) -> None:
+        self.txt_url.setFocus()
+        self.txt_url.selectAll()
+
+    def load_url(self, url: str, *, auto_analyze: bool = True) -> None:
+        self.txt_url.setText(url.strip())
+        if auto_analyze:
+            self.trigger_analyze()
+
+    def trigger_analyze(self) -> None:
+        url = self.txt_url.text().strip()
+        if not url:
+            self.toast_requested.emit("Please enter a media or playlist URL first.", "warning")
+            return
+        self._quick_download_pending = False
+        self._analyzer.analyze(url)
+
+    def trigger_quick_download(self) -> None:
+        url = self.txt_url.text().strip()
+        if not url:
+            self.toast_requested.emit("Please enter a URL for Quick Download.", "warning")
+            return
+        self._quick_download_pending = True
+        self._analyzer.analyze(url)
+
+    # --- Internal Slots ---
+
+    def _paste_from_clipboard(self) -> None:
+        cb = QApplication.clipboard()
+        if cb is None:
+            return
+        text = cb.text().strip()
+        if not text:
+            return
+        self.txt_url.setText(text)
+        if bool(self._settings.get_setting("input", "auto_analyze_paste", True)):
+            self.trigger_analyze()
+
+    def _on_analyze_button_clicked(self) -> None:
+        if self._is_analyzing:
+            self._quick_download_pending = False
+            self._analyzer.cancel()
+            self._set_analyzing(False)
+            self.toast_requested.emit("Analysis cancelled.", "info")
+        else:
+            self.trigger_analyze()
+
+    def _set_analyzing(self, active: bool) -> None:
+        self._is_analyzing = active
+        self.progress_analyze.setVisible(active)
+        self.btn_quick_dl.setEnabled(not active)
+        if active:
+            self.btn_analyze.setText("Cancel")
+            self.btn_analyze.setProperty("variant", "danger")
+        else:
+            self.btn_analyze.setText("Analyze")
+            self.btn_analyze.setProperty("variant", "primary")
+        repolish(self.btn_analyze)
+
+    def _on_analysis_started(self, _url: str) -> None:
+        self._set_analyzing(True)
+
+    def _on_analysis_failed(self, short_msg: str, _detail: str) -> None:
+        self._quick_download_pending = False
+        self._set_analyzing(False)
+        self.toast_requested.emit(short_msg, "error")
+
+    def _on_analysis_finished(self, info_obj: object, prechecks_obj: object) -> None:
+        self._set_analyzing(False)
+        if not isinstance(info_obj, MediaInfo):
+            return
+
+        prechecks: dict[str, PrecheckResult] = (
+            prechecks_obj if isinstance(prechecks_obj, dict) else {}
+        )
+        self._current_media = info_obj
+        self._current_prechecks = prechecks
+        self._refresh_url_completer()
+
+        if info_obj.is_playlist:
+            self._populate_playlist_view(info_obj, prechecks)
+            if self._quick_download_pending:
+                self._quick_download_pending = False
+                self.toast_requested.emit(
+                    "Playlist detected — review selected tracks and click Download.",
+                    "info",
+                )
+        else:
+            self._populate_single_view(info_obj, prechecks)
+            if self._quick_download_pending:
+                self._quick_download_pending = False
+                self._execute_quick_download(info_obj, prechecks)
+
+    def _populate_single_view(
+        self,
+        info: MediaInfo,
+        prechecks: dict[str, PrecheckResult],
+    ) -> None:
+        self.lbl_single_title.setText(info.title)
+        self.lbl_single_channel.setText(info.channel or info.uploader or "Unknown Channel")
+        self.pill_duration.set_status(_format_duration(info.duration), variant="neutral")
+
+        pre = prechecks.get(info.media_id)
+        if pre is not None:
+            variant_map = {
+                PrecheckState.NEW: ("Ready", "accent"),
+                PrecheckState.ALREADY_DOWNLOADED: ("Already Downloaded", "success"),
+                PrecheckState.ALREADY_IN_QUEUE: ("Already in Queue", "info"),
+                PrecheckState.FILE_MISSING: ("File Missing", "warning"),
+            }
+            label, var = variant_map.get(pre.state, ("Ready", "accent"))
+            self.pill_single_precheck.set_status(label, variant=var)
+        else:
+            self.pill_single_precheck.set_status("Ready", variant="accent")
+
+        self.single_format_panel.set_media_info(info)
+        self.lbl_thumb.setPixmap(QPixmap())
+        self.lbl_thumb.setText("Loading preview..." if info.thumbnail else "No Preview")
+        if info.thumbnail:
+            self._library.fetch_thumbnail_async(info.media_id, info.thumbnail)
+
+        self.stack.setCurrentIndex(1)
+
+    def _populate_playlist_view(
+        self,
+        info: MediaInfo,
+        prechecks: dict[str, PrecheckResult],
+    ) -> None:
+        pl = info.playlist_info
+        title = pl.title if pl else info.title
+        uploader = pl.uploader if pl else info.uploader
+        total = pl.total_items if pl else len(info.playlist_items)
+
+        self.lbl_pl_title.setText(title)
+        downloaded = sum(
+            1 for p in prechecks.values() if p.state == PrecheckState.ALREADY_DOWNLOADED
+        )
+        stats_parts = [f"{total} items"]
+        if uploader:
+            stats_parts.append(uploader)
+        if downloaded:
+            stats_parts.append(f"{downloaded} already downloaded")
+        self.lbl_pl_stats.setText("  •  ".join(stats_parts))
+
+        self.txt_pl_search.clear()
+        self.cmb_pl_filter.setCurrentIndex(0)
+        self.playlist_model.load_items(info.playlist_items, prechecks)
+        self.playlist_format_panel.set_media_info(info)
+        self.stack.setCurrentIndex(2)
+
+    def _on_thumbnail_ready(self, media_id: str, data: bytes) -> None:
+        if self._current_media is None or self._current_media.media_id != media_id:
+            return
+        pixmap = QPixmap()
+        if pixmap.loadFromData(data):
+            scaled = pixmap.scaled(
+                self.lbl_thumb.size(),
+                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            self.lbl_thumb.setPixmap(scaled)
+            self.lbl_thumb.setText("")
+
+    def _toggle_playlist_options(self, visible: bool) -> None:
+        self.playlist_format_panel.setVisible(visible)
+
+    def _on_playlist_selection_changed(self, selected: int, total: int) -> None:
+        self.pill_pl_selected.set_status(f"Selected: {selected} / {total}", variant="accent")
+        self.btn_pl_add_queue.setText(f"Add {selected} Selected to Queue")
+        self.btn_pl_download_now.setText(f"Download {selected} Selected Now")
+        self.btn_pl_add_queue.setEnabled(selected > 0)
+        self.btn_pl_download_now.setEnabled(selected > 0)
+
+    def _enqueue_single(self, *, start_now: bool) -> None:
+        if self._current_media is None:
+            return
+        selection = self.single_format_panel.current_selection()
+        profile = self.single_format_panel.active_profile()
+        job = JobFactory.from_media_info(
+            self._current_media,
+            selection,
+            profile=profile,
+            settings=self._settings,
+        )
+        report = self._queue.enqueue_jobs([job])
+        if report.added_ids:
+            if start_now:
+                self._queue.start()
+            self.toast_requested.emit(f"Queued: {self._current_media.title}", "success")
+            self.navigate_to_queue.emit()
+        else:
+            self.toast_requested.emit("Already downloaded or in queue.", "warning")
+
+    def _enqueue_playlist(self, *, start_now: bool) -> None:
+        if self._current_media is None:
+            return
+        selected = self.playlist_model.selected_items()
+        if not selected:
+            return
+        selection = self.playlist_format_panel.current_selection()
+        profile = self.playlist_format_panel.active_profile()
+        jobs = JobFactory.from_playlist_items(
+            self._current_media,
+            selected,
+            selection,
+            profile=profile,
+            settings=self._settings,
+        )
+        report = self._queue.enqueue_jobs(jobs)
+        added = len(report.added_ids)
+        skipped = len(report.skipped_duplicate_ids)
+        if added > 0:
+            if start_now:
+                self._queue.start()
+            msg = f"Queued {added} item(s)" + (f" ({skipped} duplicate skipped)" if skipped else "")
+            self.toast_requested.emit(msg, "success")
+            self.navigate_to_queue.emit()
+        else:
+            self.toast_requested.emit(
+                "All selected items are already downloaded or queued.", "info"
+            )
+
+    def _execute_quick_download(
+        self,
+        info: MediaInfo,
+        prechecks: dict[str, PrecheckResult],
+    ) -> None:
+        pre = prechecks.get(info.media_id)
+        if pre is not None and pre.state in (
+            PrecheckState.ALREADY_DOWNLOADED,
+            PrecheckState.ALREADY_IN_QUEUE,
+        ):
+            self.toast_requested.emit(f"Skipped: {pre.message}", "info")
+            return
+
+        default_name = str(
+            self._settings.get_setting("quick_download", "default_profile", "Music M4A") or ""
+        )
+        profile = (
+            self._settings.get_profile(default_name) or self.single_format_panel.active_profile()
+        )
+        if profile is None:
+            profiles = self._settings.list_profiles()
+            if not profiles:
+                self.toast_requested.emit("No download profiles configured.", "error")
+                return
+            profile = profiles[0]
+
+        job = JobFactory.from_profile_for_media(info, profile, settings=self._settings)
+        report = self._queue.enqueue_jobs([job])
+        if report.added_ids:
+            self._queue.start()
+            self.toast_requested.emit(
+                f"Quick Download started ({profile.name}): {info.title}", "success"
+            )
+            self.navigate_to_queue.emit()
+        else:
+            self.toast_requested.emit("Already downloaded or in queue.", "info")

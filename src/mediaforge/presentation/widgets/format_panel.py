@@ -1,0 +1,499 @@
+"""Shared download configuration panel with profile sync, mode toggle, and live path preview."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSizePolicy,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from mediaforge.application.job_factory import FormatSelection
+from mediaforge.application.settings_service import SettingsService
+from mediaforge.domain.models import (
+    DownloadProfile,
+    FormatSpec,
+    MediaInfo,
+    MediaType,
+    StorageMode,
+)
+from mediaforge.domain.naming import TemplateEngine
+from mediaforge.presentation.theme.icons import render_svg_icon
+from mediaforge.presentation.theme.theme_manager import ThemeManager
+from mediaforge.presentation.theme.tokens import ThemeTokens
+
+
+def _format_size(num_bytes: int) -> str:
+    if num_bytes <= 0:
+        return "Size unknown"
+    mb = num_bytes / (1024 * 1024)
+    if mb >= 1024:
+        return f"~{mb / 1024:.2f} GB"
+    return f"~{mb:.1f} MB"
+
+
+class FormatPanel(QFrame):
+    """Reusable download format & profile panel for Single Media and Playlist views."""
+
+    configuration_changed = Signal()
+    customize_profile_requested = Signal(str)  # profile_name
+
+    def __init__(
+        self,
+        settings_service: SettingsService,
+        theme_manager: ThemeManager,
+        *,
+        is_playlist_mode: bool = False,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._settings = settings_service
+        self._theme = theme_manager
+        self._is_playlist_mode = is_playlist_mode
+
+        self._media_info: MediaInfo | None = None
+        self._video_formats: list[FormatSpec] = []
+        self._audio_formats: list[FormatSpec] = []
+        self._updating_ui = False
+
+        self.setProperty("surface", "card")
+        self._build_ui()
+
+        self._settings.profiles_changed.connect(self.refresh_profiles)
+        self._theme.theme_applied.connect(self._apply_icons)
+
+        self.refresh_profiles()
+        self._apply_default_profile()
+        self._apply_icons(self._theme.tokens)
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(12)
+
+        # Row 1: Profile + Mode Segmented Toggle
+        row1 = QHBoxLayout()
+        row1.setSpacing(10)
+
+        lbl_prof = QLabel("Profile", self)
+        lbl_prof.setProperty("role", "subtitle")
+        self.combo_profile = QComboBox(self)
+        self.combo_profile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.combo_profile.currentTextChanged.connect(self._on_profile_selected)
+
+        self.btn_customize = QToolButton(self)
+        self.btn_customize.setProperty("variant", "secondary")
+        self.btn_customize.setToolTip("Customize Profile")
+        self.btn_customize.clicked.connect(
+            lambda: self.customize_profile_requested.emit(self.combo_profile.currentText())
+        )
+
+        # Segmented Mode Toggle
+        seg_wrap = QFrame(self)
+        seg_wrap.setProperty("surface", "elevated")
+        seg_layout = QHBoxLayout(seg_wrap)
+        seg_layout.setContentsMargins(3, 3, 3, 3)
+        seg_layout.setSpacing(2)
+
+        self._mode_group = QButtonGroup(self)
+        self._mode_group.setExclusive(True)
+
+        self.btn_mode_audio = QPushButton("Audio", seg_wrap)
+        self.btn_mode_audio.setCheckable(True)
+        self.btn_mode_audio.setProperty("segmented", True)
+
+        self.btn_mode_video = QPushButton("Video", seg_wrap)
+        self.btn_mode_video.setCheckable(True)
+        self.btn_mode_video.setProperty("segmented", True)
+
+        self._mode_group.addButton(self.btn_mode_audio)
+        self._mode_group.addButton(self.btn_mode_video)
+        self.btn_mode_audio.setChecked(True)
+        self.btn_mode_audio.toggled.connect(self._on_mode_toggled)
+
+        seg_layout.addWidget(self.btn_mode_audio)
+        seg_layout.addWidget(self.btn_mode_video)
+
+        row1.addWidget(lbl_prof)
+        row1.addWidget(self.combo_profile, stretch=1)
+        row1.addWidget(self.btn_customize)
+        row1.addSpacing(8)
+        row1.addWidget(seg_wrap)
+        root.addLayout(row1)
+
+        # Row 2: Format / Quality selector
+        row2 = QHBoxLayout()
+        row2.setSpacing(10)
+        lbl_fmt = QLabel("Format", self)
+        lbl_fmt.setProperty("role", "subtitle")
+        self.combo_format = QComboBox(self)
+        self.combo_format.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.combo_format.currentIndexChanged.connect(self._on_manual_change)
+        row2.addWidget(lbl_fmt)
+        row2.addWidget(self.combo_format, stretch=1)
+        root.addLayout(row2)
+
+        # Row 3: Metadata / Cover / Album switches
+        row3 = QHBoxLayout()
+        row3.setSpacing(16)
+        self.chk_metadata = QCheckBox("Embed Metadata", self)
+        self.chk_cover = QCheckBox("Embed Cover Art", self)
+        self.chk_playlist_album = QCheckBox("Playlist as Album", self)
+        self.chk_metadata.setChecked(True)
+        self.chk_cover.setChecked(True)
+        self.chk_playlist_album.setChecked(True)
+
+        self.chk_metadata.toggled.connect(self._on_manual_change)
+        self.chk_cover.toggled.connect(self._on_manual_change)
+        self.chk_playlist_album.toggled.connect(self._on_manual_change)
+
+        row3.addWidget(self.chk_metadata)
+        row3.addWidget(self.chk_cover)
+        row3.addWidget(self.chk_playlist_album)
+        row3.addStretch()
+        root.addLayout(row3)
+
+        # Row 4: Output Folder picker
+        row4 = QHBoxLayout()
+        row4.setSpacing(8)
+        lbl_out = QLabel("Save to", self)
+        lbl_out.setProperty("role", "subtitle")
+        self.txt_output = QLineEdit(self)
+        self.txt_output.setPlaceholderText(self._settings.get_default_download_dir())
+        self.txt_output.textChanged.connect(self._on_manual_change)
+
+        self.btn_browse = QToolButton(self)
+        self.btn_browse.setProperty("variant", "secondary")
+        self.btn_browse.setToolTip("Choose Output Folder")
+        self.btn_browse.clicked.connect(self._browse_output)
+
+        row4.addWidget(lbl_out)
+        row4.addWidget(self.txt_output, stretch=1)
+        row4.addWidget(self.btn_browse)
+        root.addLayout(row4)
+
+        # Row 5: Live Path Preview (elided, full path in tooltip)
+        self.lbl_preview = QLabel("Path preview will appear once media is analyzed.", self)
+        self.lbl_preview.setProperty("role", "mono")
+        self.lbl_preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        root.addWidget(self.lbl_preview)
+
+    def _apply_icons(self, tokens: ThemeTokens) -> None:
+        self.btn_customize.setIcon(render_svg_icon("sliders", color=tokens.text_primary, size=15))
+        self.btn_browse.setIcon(render_svg_icon("folder", color=tokens.text_primary, size=15))
+        self.btn_mode_audio.setIcon(render_svg_icon("music", color=tokens.text_secondary, size=14))
+        self.btn_mode_video.setIcon(render_svg_icon("video", color=tokens.text_secondary, size=14))
+
+    def _apply_default_profile(self) -> None:
+        default_name = str(
+            self._settings.get_setting("quick_download", "default_profile", "Music M4A") or ""
+        )
+        idx = self.combo_profile.findText(default_name)
+        if idx >= 0:
+            self.combo_profile.setCurrentIndex(idx)
+            self._on_profile_selected(default_name)
+        elif self.combo_profile.count() > 0:
+            self.combo_profile.setCurrentIndex(0)
+            self._on_profile_selected(self.combo_profile.currentText())
+
+    def refresh_profiles(self) -> None:
+        self._updating_ui = True
+        current = self.combo_profile.currentText()
+        self.combo_profile.clear()
+        for prof in self._settings.list_profiles():
+            self.combo_profile.addItem(prof.name)
+        self.combo_profile.addItem("Custom")
+
+        idx = self.combo_profile.findText(current)
+        if idx >= 0:
+            self.combo_profile.setCurrentIndex(idx)
+        else:
+            self.combo_profile.setCurrentText("Custom")
+        self._updating_ui = False
+
+    def select_profile(self, profile_name: str) -> bool:
+        idx = self.combo_profile.findText(profile_name)
+        if idx < 0:
+            return False
+        self.combo_profile.setCurrentIndex(idx)
+        self._on_profile_selected(profile_name)
+        return True
+
+    def set_media_info(self, info: MediaInfo) -> None:
+        self._media_info = info
+        self._video_formats = []
+        self._audio_formats = []
+
+        if not info.is_playlist and info.formats:
+            for fmt in info.formats:
+                if fmt.stream_type in ("video", "video_only"):
+                    self._video_formats.append(fmt)
+                elif fmt.stream_type == "audio_only":
+                    self._audio_formats.append(fmt)
+
+            self._video_formats.sort(key=self._video_sort_key, reverse=True)
+            self._audio_formats.sort(key=self._audio_sort_key, reverse=True)
+
+        self._updating_ui = True
+        self._populate_formats()
+        prof = self.active_profile()
+        if prof is not None:
+            self._match_profile_format(prof)
+        self._updating_ui = False
+        self.update_preview()
+
+    def active_profile(self) -> DownloadProfile | None:
+        name = self.combo_profile.currentText()
+        if not name or name == "Custom":
+            return None
+        return self._settings.get_profile(name)
+
+    def current_selection(self) -> FormatSelection:
+        data = self.combo_format.currentData()
+        fmt_dict = data if isinstance(data, dict) else {}
+        media_type = MediaType.AUDIO if self.btn_mode_audio.isChecked() else MediaType.VIDEO
+        return FormatSelection(
+            profile_name=self.combo_profile.currentText() or "Custom",
+            media_type=media_type,
+            format_selector=str(fmt_dict.get("format_selector", "")),
+            audio_format=str(fmt_dict.get("audio_format", "")),
+            video_quality=str(fmt_dict.get("video_quality", "1080p")),
+            metadata_enabled=self.chk_metadata.isChecked(),
+            cover_enabled=self.chk_cover.isChecked(),
+            use_playlist_as_album=self.chk_playlist_album.isChecked(),
+            output_dir=self.txt_output.text().strip(),
+        )
+
+    def update_preview(self) -> None:
+        sel = self.current_selection()
+        prof = self.active_profile()
+
+        if prof is not None:
+            storage_mode = prof.storage_mode
+            folder_tmpl = prof.folder_template or str(
+                self._settings.get_setting("storage", "folder_template", "")
+            )
+            filename_tmpl = prof.filename_template or str(
+                self._settings.get_setting("storage", "filename_template", "")
+            )
+            root_dir = (
+                sel.output_dir or prof.output_dir or self._settings.get_default_download_dir()
+            )
+        else:
+            storage_mode = StorageMode.from_raw(
+                str(self._settings.get_setting("storage", "mode", StorageMode.SINGLE_FOLDER.value))
+            )
+            folder_tmpl = str(self._settings.get_setting("storage", "folder_template", ""))
+            filename_tmpl = str(self._settings.get_setting("storage", "filename_template", ""))
+            root_dir = sel.output_dir or self._settings.get_default_download_dir()
+
+        ext = (
+            sel.audio_format
+            if sel.media_type == MediaType.AUDIO and sel.audio_format
+            else (prof.video_container if prof else "mp4")
+        )
+        if self._media_info is not None:
+            ctx = {
+                "title": self._media_info.title,
+                "id": self._media_info.media_id,
+                "artist": self._media_info.artist,
+                "album": self._media_info.album,
+                "uploader": self._media_info.uploader,
+                "channel": self._media_info.channel,
+                "playlist_title": (
+                    self._media_info.playlist_info.title if self._media_info.playlist_info else ""
+                ),
+                "playlist_index": 1,
+                "ext": ext,
+            }
+            fallback_title = self._media_info.title
+        else:
+            ctx = {
+                "title": "Track Title",
+                "artist": "Artist",
+                "album": "Album",
+                "playlist_index": 1,
+            }
+            fallback_title = "Track Title"
+
+        preview = TemplateEngine.resolve_preview_path(
+            root_folder=root_dir,
+            storage_mode=storage_mode,
+            folder_template=folder_tmpl,
+            filename_template=filename_tmpl,
+            context=ctx,
+            fallback_title=fallback_title,
+            ext=ext or "m4a",
+        )
+        elided = self.lbl_preview.fontMetrics().elidedText(
+            f"Output: {preview}",
+            Qt.TextElideMode.ElideMiddle,
+            max(220, self.width() - 40),
+        )
+        self.lbl_preview.setText(elided)
+        self.lbl_preview.setToolTip(preview)
+
+    # --- Internal Slots ---
+
+    def _on_profile_selected(self, name: str) -> None:
+        if self._updating_ui:
+            return
+        prof = self._settings.get_profile(name) if name and name != "Custom" else None
+        if prof is not None:
+            self._updating_ui = True
+            if prof.media_type == MediaType.AUDIO:
+                self.btn_mode_audio.setChecked(True)
+            else:
+                self.btn_mode_video.setChecked(True)
+            self._populate_formats()
+            self._match_profile_format(prof)
+            self.chk_metadata.setChecked(prof.metadata_enabled)
+            self.chk_cover.setChecked(prof.cover_enabled)
+            self.chk_playlist_album.setChecked(prof.use_playlist_as_album)
+            self.txt_output.setText(prof.output_dir)
+            self._updating_ui = False
+
+        self.update_preview()
+        self.configuration_changed.emit()
+
+    def _on_mode_toggled(self, _checked: bool) -> None:
+        if self._updating_ui:
+            return
+        self._updating_ui = True
+        self._populate_formats()
+        if self.combo_profile.currentText() != "Custom":
+            self.combo_profile.setCurrentText("Custom")
+        self._updating_ui = False
+        self.update_preview()
+        self.configuration_changed.emit()
+
+    def _on_manual_change(self, *_args: object) -> None:
+        if self._updating_ui:
+            return
+        self._updating_ui = True
+        if self.combo_profile.currentText() != "Custom":
+            self.combo_profile.setCurrentText("Custom")
+        self._updating_ui = False
+        self.update_preview()
+        self.configuration_changed.emit()
+
+    def _browse_output(self) -> None:
+        start_dir = self.txt_output.text().strip() or self._settings.get_default_download_dir()
+        chosen = QFileDialog.getExistingDirectory(self, "Select Output Folder", start_dir)
+        if chosen:
+            self.txt_output.setText(chosen)
+
+    def _populate_formats(self) -> None:
+        self.combo_format.clear()
+        if self.btn_mode_audio.isChecked():
+            self.combo_format.addItem(
+                "M4A / AAC (Native Preferred)",
+                {"format_selector": "bestaudio[ext=m4a]/bestaudio", "audio_format": "m4a"},
+            )
+            self.combo_format.addItem(
+                "Opus (Best Audio)",
+                {"format_selector": "bestaudio[ext=opus]/bestaudio", "audio_format": "opus"},
+            )
+            self.combo_format.addItem(
+                "MP3 (FFmpeg Convert)",
+                {"format_selector": "bestaudio", "audio_format": "mp3"},
+            )
+            if not self._is_playlist_mode:
+                for fmt in self._audio_formats[:10]:
+                    codec = fmt.acodec.split(".")[0] if fmt.acodec != "none" else "Audio"
+                    kbps = f"{int(fmt.bitrate)} kbps" if fmt.bitrate > 0 else "Unknown kbps"
+                    label = (
+                        f"Native {fmt.ext.upper()}  •  {codec}  •  {kbps}"
+                        f"  •  {_format_size(fmt.filesize_approx)}"
+                    )
+                    self.combo_format.addItem(
+                        label,
+                        {"format_selector": fmt.format_id, "audio_format": fmt.ext.lower()},
+                    )
+        else:
+            if not self._is_playlist_mode and self._video_formats:
+                best = self._video_formats[0]
+                best_codec = best.vcodec.split(".")[0] if best.vcodec != "none" else "Video"
+                self.combo_format.addItem(
+                    f"Best Available: {best.resolution}  •  {best.ext.upper()}  •  {best_codec}",
+                    {
+                        "format_selector": best.format_id,
+                        "audio_format": "",
+                        "video_quality": "best",
+                    },
+                )
+                for fmt in self._video_formats[:16]:
+                    fps_str = f" {int(fmt.fps)}fps" if fmt.fps > 0 else ""
+                    codec = fmt.vcodec.split(".")[0] if fmt.vcodec != "none" else "Video"
+                    label = (
+                        f"{fmt.resolution}{fps_str}  •  {fmt.ext.upper()}  •  {codec}"
+                        f"  •  {_format_size(fmt.filesize_approx)}"
+                    )
+                    self.combo_format.addItem(
+                        label,
+                        {
+                            "format_selector": fmt.format_id,
+                            "audio_format": "",
+                            "video_quality": fmt.resolution,
+                        },
+                    )
+            else:
+                presets = [
+                    ("Best Video + Audio", "bestvideo+bestaudio/best", "best"),
+                    ("1080p Full HD", "bestvideo[height<=1080]+bestaudio/best", "1080p"),
+                    ("720p HD", "bestvideo[height<=720]+bestaudio/best", "720p"),
+                    ("480p SD", "bestvideo[height<=480]+bestaudio/best", "480p"),
+                ]
+                for label, selector, quality in presets:
+                    self.combo_format.addItem(
+                        label,
+                        {"format_selector": selector, "audio_format": "", "video_quality": quality},
+                    )
+
+    def _match_profile_format(self, prof: DownloadProfile) -> None:
+        target = (
+            prof.audio_format.lower()
+            if prof.media_type == MediaType.AUDIO
+            else prof.video_quality.lower()
+        )
+        for i in range(self.combo_format.count()):
+            data = self.combo_format.itemData(i)
+            text = self.combo_format.itemText(i).lower()
+            if isinstance(data, dict):
+                if prof.media_type == MediaType.AUDIO and data.get("audio_format") == target:
+                    self.combo_format.setCurrentIndex(i)
+                    return
+                if prof.media_type == MediaType.VIDEO and (
+                    data.get("video_quality") == target or target in text
+                ):
+                    self.combo_format.setCurrentIndex(i)
+                    return
+
+    @staticmethod
+    def _video_sort_key(fmt: FormatSpec) -> tuple[int, float, int, float]:
+        height = 0
+        if "x" in fmt.resolution:
+            try:
+                height = int(fmt.resolution.split("x")[1])
+            except ValueError:
+                height = 0
+        h264_pref = 2 if ("avc" in fmt.vcodec or "h264" in fmt.vcodec) else 1
+        return (height, fmt.fps, h264_pref, fmt.bitrate)
+
+    @staticmethod
+    def _audio_sort_key(fmt: FormatSpec) -> tuple[int, float]:
+        codec_pref = (
+            3 if ("mp4a" in fmt.acodec or fmt.ext == "m4a") else (2 if "opus" in fmt.acodec else 1)
+        )
+        return (codec_pref, fmt.bitrate)

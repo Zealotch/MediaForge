@@ -1,4 +1,6 @@
-"""Main application window, sidebar navigation rail, top bar, and toast overlay host.
+"""Presentation shell public exports."""
 
-Layer rule: Composes views and wires global shortcuts/drag-drop/shutdown coordination.
-"""
+from mediaforge.presentation.shell.main_window import MainWindow
+from mediaforge.presentation.shell.sidebar import NAV_ITEMS, SidebarNav
+
+__all__ = ["NAV_ITEMS", "MainWindow", "SidebarNav"]

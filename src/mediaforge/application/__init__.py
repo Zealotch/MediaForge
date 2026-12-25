@@ -3,8 +3,10 @@
 from mediaforge.application.analyzer_service import AnalyzerService
 from mediaforge.application.diagnostics_service import DiagnosticsReport, DiagnosticsService
 from mediaforge.application.duplicate_service import DuplicateService
+from mediaforge.application.job_factory import FormatSelection, JobFactory
 from mediaforge.application.library_service import LibraryService
 from mediaforge.application.queue_engine import EnqueueReport, QueueEngine
+from mediaforge.application.settings_service import SettingsService
 
 __all__ = [
     "AnalyzerService",
@@ -12,6 +14,9 @@ __all__ = [
     "DiagnosticsService",
     "DuplicateService",
     "EnqueueReport",
+    "FormatSelection",
+    "JobFactory",
     "LibraryService",
     "QueueEngine",
+    "SettingsService",
 ]
