@@ -124,8 +124,25 @@ def test_queue_model_single_row_progress_and_delegate_hit_testing(
             title="Paused",
             status=DownloadStatus.PAUSED,
         )
+        retrying_job = DownloadJob(
+            job_id="rt1",
+            media_id="mrt1",
+            source_url="https://ex/rt1",
+            title="Retrying Track",
+            status=DownloadStatus.RETRYING,
+            error_message="HTTP 403 Forbidden",
+        )
         assert QueueItemDelegate.actions_for_job(dl_job) == ["pause", "cancel"]
         assert QueueItemDelegate.actions_for_job(paused_job) == ["resume", "cancel"]
+        assert QueueItemDelegate.actions_for_job(retrying_job) == [
+            "error",
+            "pause",
+            "cancel",
+            "remove",
+        ]
+        assert QueueItemDelegate._stats_text(retrying_job, (2, 3, 12.0)) == (
+            "Retrying in 12s · HTTP 403 Forbidden"
+        )
 
         clicked_actions: list[tuple[str, str]] = []
         delegate = QueueItemDelegate(DARK_TOKENS)

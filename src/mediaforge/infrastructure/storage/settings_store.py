@@ -24,6 +24,7 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
         "queue_mode": "fast",
         "max_concurrency": 2,
         "auto_resume_on_startup": False,
+        "check_ytdlp_updates_on_startup": True,
         "existing_file_behavior": "Skip",
         "prepend_playlist_index": True,
     },

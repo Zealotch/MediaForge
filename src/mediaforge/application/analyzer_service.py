@@ -145,6 +145,8 @@ class AnalyzerService(QObject):
             )
             return
 
+        js_runtime_path, _ = self._binary_resolver.resolve_js_runtime()
+
         with self._lock:
             if self._current_handle is not None:
                 self._current_handle.cancel()
@@ -159,7 +161,7 @@ class AnalyzerService(QObject):
             request_id=req_id,
             url=cleaned,
             use_cache=use_cache,
-            binaries=ResolvedBinaries(ytdlp=ytdlp_path),
+            binaries=ResolvedBinaries(ytdlp=ytdlp_path, js_runtime=js_runtime_path),
             handle=handle,
             active_queue_ids=active_ids,
             service=self,

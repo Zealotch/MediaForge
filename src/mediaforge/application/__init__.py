@@ -1,7 +1,12 @@
 """Application layer public exports."""
 
 from mediaforge.application.analyzer_service import AnalyzerService
-from mediaforge.application.diagnostics_service import DiagnosticsReport, DiagnosticsService
+from mediaforge.application.diagnostics_service import (
+    DiagnosticsReport,
+    DiagnosticsService,
+    UpdateCheckResult,
+    UpdateResult,
+)
 from mediaforge.application.duplicate_service import DuplicateService
 from mediaforge.application.job_factory import FormatSelection, JobFactory
 from mediaforge.application.library_service import LibraryService
@@ -19,4 +24,6 @@ __all__ = [
     "LibraryService",
     "QueueEngine",
     "SettingsService",
+    "UpdateCheckResult",
+    "UpdateResult",
 ]

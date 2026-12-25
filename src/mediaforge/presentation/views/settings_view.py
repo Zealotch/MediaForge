@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -29,11 +30,16 @@ from PySide6.QtWidgets import (
 )
 
 from mediaforge import __version__
-from mediaforge.application.diagnostics_service import DiagnosticsReport, DiagnosticsService
+from mediaforge.application.diagnostics_service import (
+    DiagnosticsReport,
+    DiagnosticsService,
+    UpdateCheckResult,
+)
 from mediaforge.application.settings_service import SettingsService
 from mediaforge.domain.models import StorageMode
 from mediaforge.domain.naming import TemplateEngine
 from mediaforge.presentation.theme.theme_manager import ThemeManager
+from mediaforge.presentation.widgets.common import StatusPill
 from mediaforge.presentation.widgets.profile_editor_dialog import ProfileEditorDialog
 
 _SECTIONS = (
@@ -64,6 +70,7 @@ class SettingsView(QWidget):
         self._diagnostics = diagnostics_service
         self._theme = theme_manager
         self._loading = False
+        self._latest_update_check: UpdateCheckResult | None = None
 
         self._build_ui()
         self._wire_signals()
@@ -176,9 +183,13 @@ class SettingsView(QWidget):
         self.chk_clipboard = QCheckBox("Detect supported media URLs in clipboard", card)
         self.chk_auto_paste = QCheckBox("Auto-analyze when clicking Paste or dropping links", card)
         self.chk_auto_resume = QCheckBox("Auto-resume unfinished queue items on startup", card)
+        self.chk_check_updates = QCheckBox(
+            "Check for yt-dlp updates automatically on startup (once every 24h)", card
+        )
         form.addRow("", self.chk_clipboard)
         form.addRow("", self.chk_auto_paste)
         form.addRow("", self.chk_auto_resume)
+        form.addRow("", self.chk_check_updates)
 
         c_lay.addLayout(form)
         self.btn_save_general = QPushButton("Save General Settings", card)
@@ -356,10 +367,45 @@ class SettingsView(QWidget):
         p_lay.addLayout(self._right_aligned_footer(self.btn_save_paths))
         lay.addWidget(paths_card)
 
-        diag_card, d_lay = self._make_card("Health Diagnostics & Maintenance")
+        diag_card, d_lay = self._make_card("Health Diagnostics & Updates")
+
+        # yt-dlp Update Row
+        upd_row = QHBoxLayout()
+        upd_row.setSpacing(10)
+        lbl_upd = QLabel("yt-dlp Engine:", diag_card)
+        lbl_upd.setProperty("role", "subtitle")
+        self.pill_ytdlp_update = StatusPill("Not checked", variant="neutral", parent=diag_card)
+        self.btn_check_updates = QPushButton("Check for Updates", diag_card)
+        self.btn_check_updates.setProperty("variant", "secondary")
+        self.btn_check_updates.clicked.connect(self.check_ytdlp_updates)
+
+        self.btn_update_ytdlp = QPushButton("Update yt-dlp", diag_card)
+        self.btn_update_ytdlp.setProperty("variant", "primary")
+        self.btn_update_ytdlp.clicked.connect(self.update_ytdlp)
+
+        upd_row.addWidget(lbl_upd)
+        upd_row.addWidget(self.pill_ytdlp_update)
+        upd_row.addStretch()
+        upd_row.addWidget(self.btn_check_updates)
+        upd_row.addWidget(self.btn_update_ytdlp)
+        d_lay.addLayout(upd_row)
+
+        self.progress_ytdlp_update = QProgressBar(diag_card)
+        self.progress_ytdlp_update.setRange(0, 100)
+        self.progress_ytdlp_update.setValue(0)
+        self.progress_ytdlp_update.setTextVisible(False)
+        self.progress_ytdlp_update.hide()
+        d_lay.addWidget(self.progress_ytdlp_update)
+
+        self.lbl_update_status = QLabel("", diag_card)
+        self.lbl_update_status.setProperty("role", "subtitle")
+        self.lbl_update_status.setWordWrap(True)
+        self.lbl_update_status.hide()
+        d_lay.addWidget(self.lbl_update_status)
+
         btn_row = QHBoxLayout()
         self.btn_run_diag = QPushButton("Run Diagnostics", diag_card)
-        self.btn_run_diag.setProperty("variant", "primary")
+        self.btn_run_diag.setProperty("variant", "secondary")
         self.btn_run_diag.clicked.connect(self.run_diagnostics)
 
         self.btn_backup_db = QPushButton("Backup Database...", diag_card)
@@ -453,6 +499,9 @@ class SettingsView(QWidget):
         self.nav_list.currentRowChanged.connect(self._on_section_changed)
         self._settings.profiles_changed.connect(self.refresh_profiles)
         self._diagnostics.diagnostics_ready.connect(self._on_diagnostics_ready)
+        self._diagnostics.update_check_finished.connect(self._on_update_check_finished)
+        self._diagnostics.ytdlp_update_progress.connect(self._on_ytdlp_update_progress)
+        self._diagnostics.ytdlp_update_finished.connect(self._on_ytdlp_update_finished)
         self._diagnostics.backup_finished.connect(
             lambda ok, msg: self.toast_requested.emit(msg, "success" if ok else "error")
         )
@@ -486,6 +535,9 @@ class SettingsView(QWidget):
         )
         self.chk_auto_resume.setChecked(
             bool(self._settings.get_setting("general", "auto_resume_on_startup", False))
+        )
+        self.chk_check_updates.setChecked(
+            bool(self._settings.get_setting("general", "check_ytdlp_updates_on_startup", True))
         )
 
         self.cmb_storage_mode.setCurrentText(
@@ -556,6 +608,7 @@ class SettingsView(QWidget):
                 "max_concurrency": self.spin_concurrency.value(),
                 "download_folder": self.txt_dl_folder.text().strip(),
                 "auto_resume_on_startup": self.chk_auto_resume.isChecked(),
+                "check_ytdlp_updates_on_startup": self.chk_check_updates.isChecked(),
             },
         )
         self._settings.update_settings(
@@ -713,7 +766,78 @@ class SettingsView(QWidget):
             self._settings.reset_profiles()
             self.toast_requested.emit("Built-in profiles reset.", "info")
 
-    # --- Diagnostics & Logs ---
+    # --- Diagnostics, Updates & Logs ---
+
+    def check_ytdlp_updates(self) -> None:
+        self.btn_check_updates.setEnabled(False)
+        self.btn_update_ytdlp.setEnabled(False)
+        self.pill_ytdlp_update.set_status("Checking...", variant="info")
+        self.lbl_update_status.setText("Checking GitHub Releases for latest yt-dlp...")
+        self.lbl_update_status.show()
+        self._diagnostics.check_updates_async(only_if_due=False)
+
+    def update_ytdlp(self) -> None:
+        self.btn_check_updates.setEnabled(False)
+        self.btn_update_ytdlp.setEnabled(False)
+        self.progress_ytdlp_update.setValue(0)
+        self.progress_ytdlp_update.show()
+        self.pill_ytdlp_update.set_status("Updating...", variant="info")
+        self.lbl_update_status.setText("Downloading and verifying SHA256 for yt-dlp...")
+        self.lbl_update_status.show()
+        self._diagnostics.update_ytdlp_async(check_result=self._latest_update_check)
+
+    def _on_update_check_finished(self, result_obj: object) -> None:
+        self.btn_check_updates.setEnabled(True)
+        self.btn_update_ytdlp.setEnabled(True)
+        if not isinstance(result_obj, UpdateCheckResult):
+            return
+        self._latest_update_check = result_obj
+        if result_obj.error:
+            self.pill_ytdlp_update.set_status("Check failed", variant="warning")
+            self.lbl_update_status.setText(result_obj.error)
+            self.lbl_update_status.show()
+            return
+
+        if result_obj.update_available:
+            self.pill_ytdlp_update.set_status(
+                f"Update available: {result_obj.latest_version}",
+                variant="warning",
+            )
+            cur = result_obj.current_version or "not installed"
+            self.lbl_update_status.setText(
+                f"Installed: {cur}  •  Latest: {result_obj.latest_version}"
+            )
+        else:
+            self.pill_ytdlp_update.set_status(
+                f"Up to date ({result_obj.latest_version or result_obj.current_version})",
+                variant="success",
+            )
+            self.lbl_update_status.setText(
+                f"yt-dlp is on the latest release ({result_obj.latest_version})."
+            )
+        self.lbl_update_status.show()
+
+    def _on_ytdlp_update_progress(self, percent: int) -> None:
+        self.progress_ytdlp_update.setValue(max(0, min(100, percent)))
+        self.progress_ytdlp_update.show()
+        self.lbl_update_status.setText(f"Downloading yt-dlp... {percent}%")
+        self.lbl_update_status.show()
+
+    def _on_ytdlp_update_finished(self, success: bool, message: str, new_version: str) -> None:
+        self.btn_check_updates.setEnabled(True)
+        self.btn_update_ytdlp.setEnabled(True)
+        self.progress_ytdlp_update.hide()
+        self.lbl_update_status.setText(message)
+        self.lbl_update_status.show()
+        if success:
+            self._latest_update_check = None
+            ver_label = f" ({new_version})" if new_version else ""
+            self.pill_ytdlp_update.set_status(f"Up to date{ver_label}", variant="success")
+            self.toast_requested.emit(message, "success")
+            self.run_diagnostics()
+        else:
+            self.pill_ytdlp_update.set_status("Update blocked", variant="warning")
+            self.toast_requested.emit(message, "warning")
 
     def run_diagnostics(self) -> None:
         self.lbl_diag_output.setText("Running async health checks...")
@@ -738,6 +862,14 @@ class SettingsView(QWidget):
         dl_tag = "OK" if report_obj.download_dir_ok else "ERROR"
         lines.append(f"{'sqlite':12s}: {db_tag} — {report_obj.db_message} ({db_mb:.2f} MiB)")
         lines.append(f"{'storage':12s}: {dl_tag} — {report_obj.download_dir_message}")
+        ff_status = report_obj.binaries.get("ffmpeg")
+        if ff_status is not None and not ff_status.available:
+            lines.append("Tip: Install FFmpeg via scripts/fetch_binaries.ps1 or gyan.dev builds.")
+        js_status = report_obj.binaries.get("js_runtime")
+        if js_status is not None and not js_status.available:
+            lines.append(
+                "Tip: Install Deno (deno.land) or Node.js for YouTube JS challenge support."
+            )
         self.lbl_diag_output.setText("\n".join(lines))
 
     def _backup_database(self) -> None:

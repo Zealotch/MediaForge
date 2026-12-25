@@ -167,6 +167,10 @@ class QueueEngine(QObject):
     def active_count(self) -> int:
         return len(self._active_workers)
 
+    def has_active_workers(self) -> bool:
+        """Return True if any download subprocess worker is currently running."""
+        return bool(self._active_workers)
+
     @property
     def circuit_breaker(self) -> CircuitBreaker:
         return self._circuit_breaker
@@ -292,10 +296,20 @@ class QueueEngine(QObject):
             self._dispatch()
 
     def reset_circuit_breaker(self) -> None:
-        """Manually reset a tripped circuit breaker and resume queue dispatch."""
+        """Manually reset a tripped circuit breaker and resume queue dispatch immediately."""
         self._circuit_breaker.reset()
         self._circuit_notified_open = False
         self.circuit_breaker_changed.emit(False, 0.0)
+
+        for jid in list(self._retry_deadlines):
+            self._retry_deadlines.pop(jid, None)
+            job = self.get_job(jid)
+            if job is not None and job.status == DownloadStatus.RETRYING:
+                job.status = DownloadStatus.QUEUED
+                job.next_retry_at = None
+                self._repository.update_status(jid, DownloadStatus.QUEUED, next_retry_at=None)
+                self.job_updated.emit(jid)
+
         self._is_running = True
         self._dispatch()
 
@@ -553,7 +567,13 @@ class QueueEngine(QObject):
             return None
         ffmpeg_path, _ = self._binary_resolver.resolve("ffmpeg", setting_key="ffmpeg")
         ffprobe_path, _ = self._binary_resolver.resolve("ffprobe", setting_key="ffprobe")
-        return ResolvedBinaries(ytdlp=ytdlp_path, ffmpeg=ffmpeg_path, ffprobe=ffprobe_path)
+        js_runtime_path, _ = self._binary_resolver.resolve_js_runtime()
+        return ResolvedBinaries(
+            ytdlp=ytdlp_path,
+            ffmpeg=ffmpeg_path,
+            ffprobe=ffprobe_path,
+            js_runtime=js_runtime_path,
+        )
 
     def _dispatch(self) -> None:
         if self._shutting_down or not self._is_running:
@@ -743,9 +763,12 @@ class QueueEngine(QObject):
         policy = self._build_retry_policy()
 
         tripped = self._circuit_breaker.record_failure(category)
+        cb_paused = self._circuit_breaker.is_paused()
+        cb_remaining = self._circuit_breaker.remaining_pause_seconds() if cb_paused else 0.0
         if tripped:
             self._circuit_notified_open = True
-            self.circuit_breaker_changed.emit(True, self._circuit_breaker.remaining_pause_seconds())
+            self.circuit_breaker_changed.emit(True, cb_remaining)
+            self._sync_retrying_deadlines_with_circuit_breaker(cb_remaining)
 
         job.error_category = category
         job.error_message = outcome.error_message
@@ -761,8 +784,11 @@ class QueueEngine(QObject):
                 job.attempt_count,
                 retry_after_seconds=outcome.retry_after_seconds,
             )
-            due_mono = self._clock() + backoff_s
-            next_iso = (datetime.now() + timedelta(seconds=backoff_s)).isoformat(timespec="seconds")
+            effective_backoff = max(backoff_s, cb_remaining) if cb_paused else backoff_s
+            due_mono = self._clock() + effective_backoff
+            next_iso = (datetime.now() + timedelta(seconds=effective_backoff)).isoformat(
+                timespec="seconds"
+            )
 
             job.status = DownloadStatus.RETRYING
             job.next_retry_at = next_iso
@@ -779,7 +805,7 @@ class QueueEngine(QObject):
                 next_retry_at=next_iso,
             )
             self.job_updated.emit(job.job_id)
-            self.retry_scheduled.emit(job.job_id, job.attempt_count, max_retries, backoff_s)
+            self.retry_scheduled.emit(job.job_id, job.attempt_count, max_retries, effective_backoff)
             self._ensure_reliability_timer()
             return
 
@@ -800,6 +826,17 @@ class QueueEngine(QObject):
         self.job_updated.emit(job.job_id)
         self.job_finished.emit(job.job_id, job.title, False)
 
+    def _sync_retrying_deadlines_with_circuit_breaker(self, cb_remaining: float) -> None:
+        """Clamp active retry countdowns to at least the circuit-breaker pause window."""
+        if cb_remaining <= 0.0:
+            return
+        now = self._clock()
+        cb_due = now + cb_remaining
+        for jid, (due, attempt, max_att) in list(self._retry_deadlines.items()):
+            if due < cb_due:
+                self._retry_deadlines[jid] = (cb_due, attempt, max_att)
+                self.retry_scheduled.emit(jid, attempt, max_att, cb_remaining)
+
     def _ensure_reliability_timer(self) -> None:
         if not self._reliability_timer.isActive():
             self._reliability_timer.start()
@@ -810,14 +847,16 @@ class QueueEngine(QObject):
             return
 
         now = self._clock()
+        cb_paused = self._circuit_breaker.is_paused()
+        cb_remaining = self._circuit_breaker.remaining_pause_seconds() if cb_paused else 0.0
         ready_ids: list[str] = []
 
         for job_id, (due, attempt, max_att) in list(self._retry_deadlines.items()):
-            remaining = due - now
-            if remaining <= 0.0:
+            remaining = max(due - now, cb_remaining) if cb_paused else (due - now)
+            if remaining <= 0.0 and not cb_paused:
                 ready_ids.append(job_id)
             else:
-                self.retry_scheduled.emit(job_id, attempt, max_att, remaining)
+                self.retry_scheduled.emit(job_id, attempt, max_att, max(0.0, remaining))
 
         for job_id in ready_ids:
             self._retry_deadlines.pop(job_id, None)
@@ -828,9 +867,8 @@ class QueueEngine(QObject):
                 self._repository.update_status(job_id, DownloadStatus.QUEUED, next_retry_at=None)
                 self.job_updated.emit(job_id)
 
-        cb_paused = self._circuit_breaker.is_paused()
         if cb_paused:
-            self.circuit_breaker_changed.emit(True, self._circuit_breaker.remaining_pause_seconds())
+            self.circuit_breaker_changed.emit(True, cb_remaining)
         elif self._circuit_notified_open:
             self._circuit_notified_open = False
             self.circuit_breaker_changed.emit(False, 0.0)

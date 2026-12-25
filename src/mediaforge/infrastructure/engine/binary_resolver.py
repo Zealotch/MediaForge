@@ -60,6 +60,21 @@ class BinaryResolver:
 
         return None, "missing"
 
+    def resolve_js_runtime(self) -> tuple[Path | None, str]:
+        """Resolve optional JS runtime (custom -> deno -> node -> bun) without spawning."""
+        custom_raw = str(self._settings.get("paths", "js_runtime", "") or "").strip()
+        if custom_raw:
+            custom_path = Path(custom_raw)
+            if custom_path.is_file():
+                return custom_path, "custom"
+            return None, "missing"
+
+        for candidate in ("deno", "node", "bun"):
+            hit, source = self.resolve(candidate)
+            if hit is not None:
+                return hit, source
+        return None, "missing"
+
     def probe_binary(
         self,
         name: str,

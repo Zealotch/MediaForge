@@ -1,10 +1,13 @@
-"""Async system diagnostics, safe DB backup, and cache maintenance service."""
+"""Async system diagnostics, safe DB backup, cache maintenance, and yt-dlp updater service."""
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,12 +15,29 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 from mediaforge.infrastructure.engine.binary_resolver import BinaryResolver, BinaryStatus
+from mediaforge.infrastructure.engine.binary_updater import (
+    BinaryUpdater,
+    UpdateCheckResult,
+    UpdateResult,
+)
 from mediaforge.infrastructure.persistence.database import DatabaseManager
+from mediaforge.infrastructure.platform.platform_ops import PlatformOps
 from mediaforge.infrastructure.storage.app_paths import AppPaths
+from mediaforge.infrastructure.storage.atomic_io import atomic_write_json
 from mediaforge.infrastructure.storage.cache_store import CacheStore
 from mediaforge.infrastructure.storage.settings_store import SettingsStore
 
 logger = logging.getLogger("mediaforge.application.diagnostics_service")
+
+UPDATE_CHECK_INTERVAL_SECONDS = 24 * 60 * 60  # 24 hours
+_UI_STATE_CHECK_TS_KEY = "last_ytdlp_update_check_ts"
+
+__all__ = [
+    "DiagnosticsReport",
+    "DiagnosticsService",
+    "UpdateCheckResult",
+    "UpdateResult",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,11 +71,14 @@ class _DiagTask(QRunnable):
 
 
 class DiagnosticsService(QObject):
-    """Runs dependency probes, SQLite integrity checks, backups, and cache cleanup off-thread."""
+    """Runs dependency probes, SQLite checks, backups, cache cleanup, and yt-dlp updates."""
 
     diagnostics_ready = Signal(object)  # DiagnosticsReport
     backup_finished = Signal(bool, str)  # (success, message)
     cache_cleared = Signal(int)  # removed_files_count
+    update_check_finished = Signal(object)  # UpdateCheckResult
+    ytdlp_update_progress = Signal(int)  # 0..100
+    ytdlp_update_finished = Signal(bool, str, str)  # (success, message, new_version)
 
     def __init__(
         self,
@@ -65,7 +88,10 @@ class DiagnosticsService(QObject):
         binary_resolver: BinaryResolver,
         cache_store: CacheStore,
         *,
+        active_workers_check: Callable[[], bool] | None = None,
+        binary_updater: BinaryUpdater | None = None,
         thread_pool: QThreadPool | None = None,
+        clock: Callable[[], float] = time.time,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -74,6 +100,11 @@ class DiagnosticsService(QObject):
         self._db = db
         self._binary_resolver = binary_resolver
         self._cache_store = cache_store
+        self._active_workers_check = active_workers_check or (lambda: False)
+        self._updater = binary_updater or BinaryUpdater()
+        self._clock = clock
+        self._update_lock = threading.Lock()
+        self._updating = False
         self._pool = thread_pool or QThreadPool(self)
         self._pool.setMaxThreadCount(2)
 
@@ -122,6 +153,122 @@ class DiagnosticsService(QObject):
             self.diagnostics_ready.emit(report)
 
         self._pool.start(_DiagTask(_work))
+
+    def is_startup_update_check_due(self) -> bool:
+        """Return True if startup yt-dlp update checking is enabled and >= 24h elapsed."""
+        if not bool(self._settings.get("general", "check_ytdlp_updates_on_startup", True)):
+            return False
+        state = self._read_ui_state()
+        last_ts = state.get(_UI_STATE_CHECK_TS_KEY)
+        return not (
+            isinstance(last_ts, (int, float))
+            and (self._clock() - float(last_ts)) < UPDATE_CHECK_INTERVAL_SECONDS
+        )
+
+    def check_updates_async(self, *, only_if_due: bool = False) -> bool:
+        """Query GitHub Releases for latest yt-dlp off the UI thread.
+
+        Returns False without scheduling work when `only_if_due=True` and check is throttled.
+        """
+        if only_if_due and not self.is_startup_update_check_due():
+            return False
+
+        def _work() -> None:
+            status = self._binary_resolver.probe_binary(
+                "yt-dlp",
+                "--version",
+                required=True,
+                setting_key="ytdlp",
+                timeout_s=5.0,
+            )
+            current = status.version if status.available else ""
+            result = self._updater.check_ytdlp_update(current)
+            if not result.error:
+                self._record_update_check_timestamp()
+            self.update_check_finished.emit(result)
+
+        self._pool.start(_DiagTask(_work))
+        return True
+
+    def update_ytdlp_async(self, *, check_result: UpdateCheckResult | None = None) -> None:
+        """Safely download, SHA256-verify, and replace yt-dlp unless downloads are active."""
+        if self._active_workers_check():
+            self.ytdlp_update_finished.emit(
+                False,
+                "Cannot update yt-dlp while downloads are active. "
+                "Pause or stop active downloads first.",
+                "",
+            )
+            return
+
+        with self._update_lock:
+            if self._updating:
+                self.ytdlp_update_finished.emit(
+                    False, "A yt-dlp update is already in progress.", ""
+                )
+                return
+            self._updating = True
+
+        def _work() -> None:
+            try:
+                if self._active_workers_check():
+                    self.ytdlp_update_finished.emit(
+                        False,
+                        "Cannot update yt-dlp while downloads are active. "
+                        "Pause or stop active downloads first.",
+                        "",
+                    )
+                    return
+
+                target_path = self._resolve_ytdlp_update_target()
+                result = self._updater.update_ytdlp(
+                    target_path,
+                    check_result=check_result,
+                    progress_callback=self.ytdlp_update_progress.emit,
+                )
+                if not result.success:
+                    self.ytdlp_update_finished.emit(False, result.message, "")
+                    return
+
+                probed = self._binary_resolver.probe_binary(
+                    "yt-dlp",
+                    "--version",
+                    required=True,
+                    setting_key="ytdlp",
+                    timeout_s=5.0,
+                )
+                final_ver = probed.version if probed.available else result.new_version
+                self._record_update_check_timestamp()
+                self.ytdlp_update_finished.emit(True, result.message, final_ver)
+            finally:
+                with self._update_lock:
+                    self._updating = False
+
+        self._pool.start(_DiagTask(_work))
+
+    def _resolve_ytdlp_update_target(self) -> Path:
+        resolved, source = self._binary_resolver.resolve("yt-dlp", setting_key="ytdlp")
+        if resolved is not None and source in ("custom", "bundled"):
+            return resolved
+        return self._paths.bin_dir / PlatformOps.executable_name("yt-dlp")
+
+    def _read_ui_state(self) -> dict[str, object]:
+        path = self._paths.ui_state_path
+        if not path.is_file():
+            return {}
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            return raw if isinstance(raw, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def _record_update_check_timestamp(self) -> None:
+        state = self._read_ui_state()
+        state[_UI_STATE_CHECK_TS_KEY] = self._clock()
+        try:
+            atomic_write_json(self._paths.ui_state_path, state)
+        except OSError as exc:
+            logger.debug("Could not persist update check timestamp: %s", exc)
 
     def backup_database_async(self, dest_path: Path) -> None:
         def _work() -> None:

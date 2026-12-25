@@ -42,22 +42,35 @@ class ResolvedBinaries:
     js_runtime: Path | None = None
 
 
+_SUPPORTED_JS_RUNTIMES = frozenset({"deno", "node", "bun", "quickjs"})
+
+
 class YtDlpCommandBuilder:
     """Pure, deterministic builder producing cookie-free yt-dlp argument vectors."""
+
+    @staticmethod
+    def _js_runtime_args(js_runtime: Path | None) -> list[str]:
+        if js_runtime is None:
+            return []
+        runtime_name = js_runtime.stem.lower()
+        if runtime_name not in _SUPPORTED_JS_RUNTIMES:
+            return []
+        return ["--js-runtimes", f"{runtime_name}:{js_runtime}"]
 
     @classmethod
     def build_analyze_command(cls, url: str, binaries: ResolvedBinaries) -> list[str]:
         """Build command to extract single media or flat-playlist JSON metadata."""
-        return [
+        args = [
             str(binaries.ytdlp),
             "--ignore-config",
             "--no-color",
             "--no-warnings",
             "--dump-single-json",
             "--flat-playlist",
-            "--",
-            url,
         ]
+        args.extend(cls._js_runtime_args(binaries.js_runtime))
+        args.extend(["--", url])
+        return args
 
     @classmethod
     def build_download_command(
@@ -102,6 +115,8 @@ class YtDlpCommandBuilder:
 
         if binaries.ffmpeg is not None:
             args.extend(["--ffmpeg-location", str(binaries.ffmpeg.parent)])
+
+        args.extend(cls._js_runtime_args(binaries.js_runtime))
 
         # Strict Audio vs. Video separation
         if cfg.media_type == MediaType.AUDIO:

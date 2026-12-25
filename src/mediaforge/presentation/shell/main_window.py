@@ -29,7 +29,11 @@ from PySide6.QtWidgets import (
 )
 
 from mediaforge.application.analyzer_service import AnalyzerService
-from mediaforge.application.diagnostics_service import DiagnosticsReport, DiagnosticsService
+from mediaforge.application.diagnostics_service import (
+    DiagnosticsReport,
+    DiagnosticsService,
+    UpdateCheckResult,
+)
 from mediaforge.application.library_service import LibraryService
 from mediaforge.application.queue_engine import QueueEngine
 from mediaforge.application.settings_service import SettingsService
@@ -71,6 +75,7 @@ class MainWindow(QMainWindow):
         self._theme = theme_manager
         self._last_clipboard_url = ""
         self._startup_diag_checked = False
+        self._startup_update_notified = False
         self._shutting_down = False
 
         self._refresh_timer = QTimer(self)
@@ -228,6 +233,7 @@ class MainWindow(QMainWindow):
         self._queue.job_finished.connect(self._on_job_finished)
         self._queue.circuit_breaker_changed.connect(self._on_circuit_breaker_changed)
         self._diagnostics.diagnostics_ready.connect(self._on_startup_diagnostics_ready)
+        self._diagnostics.update_check_finished.connect(self._on_startup_update_check_finished)
 
         cb = QApplication.clipboard()
         if cb is not None:
@@ -275,8 +281,25 @@ class MainWindow(QMainWindow):
             self.recovery_banner.show()
 
     def schedule_startup_diagnostics(self) -> None:
-        """Trigger non-blocking dependency probe shortly after window displays."""
+        """Trigger non-blocking dependency probe and 24h-throttled yt-dlp update check."""
         QTimer.singleShot(150, self._diagnostics.run_diagnostics_async)
+        QTimer.singleShot(
+            1200,
+            lambda: self._diagnostics.check_updates_async(only_if_due=True),
+        )
+
+    def _on_startup_update_check_finished(self, result_obj: object) -> None:
+        if self._startup_update_notified or not isinstance(result_obj, UpdateCheckResult):
+            return
+        self._startup_update_notified = True
+        if result_obj.update_available and not result_obj.error:
+            cur = result_obj.current_version or "installed"
+            self.toast_manager.show_toast(
+                f"yt-dlp update available ({cur} → {result_obj.latest_version}). "
+                "Update in Settings → Diagnostics.",
+                level="info",
+                duration_ms=5500,
+            )
 
     def _on_startup_diagnostics_ready(self, report_obj: object) -> None:
         if self._startup_diag_checked or not isinstance(report_obj, DiagnosticsReport):
@@ -450,10 +473,9 @@ class MainWindow(QMainWindow):
 
     def _save_ui_state(self) -> None:
         geom_bytes = bytes(self.saveGeometry().data())
-        payload = {
-            "window_geometry_b64": base64.b64encode(geom_bytes).decode("ascii"),
-            "sidebar_collapsed": self.sidebar.is_collapsed,
-        }
+        payload = self._settings.load_ui_state()
+        payload["window_geometry_b64"] = base64.b64encode(geom_bytes).decode("ascii")
+        payload["sidebar_collapsed"] = self.sidebar.is_collapsed
         self._settings.save_ui_state(payload)
 
     def shutdown_services(self) -> None:

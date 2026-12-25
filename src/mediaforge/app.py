@@ -128,6 +128,7 @@ def build_application_context(
         db=db,
         binary_resolver=binary_resolver,
         cache_store=cache_store,
+        active_workers_check=queue_engine.has_active_workers,
     )
 
     # Presentation

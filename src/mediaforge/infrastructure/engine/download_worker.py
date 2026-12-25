@@ -12,6 +12,7 @@ from typing import Literal
 
 from mediaforge.domain.models.enums import DownloadStatus, ErrorCategory
 from mediaforge.domain.models.job import DownloadJob, DownloadProgress
+from mediaforge.domain.naming.path_sanitizer import PathSanitizer
 from mediaforge.domain.reliability.error_classifier import ErrorClassifier
 from mediaforge.infrastructure.engine.command_builder import ResolvedBinaries, YtDlpCommandBuilder
 from mediaforge.infrastructure.engine.progress_parser import (
@@ -19,6 +20,7 @@ from mediaforge.infrastructure.engine.progress_parser import (
     CompletedMediaMeta,
     DestinationNotice,
     ProgressParser,
+    ThumbnailWrittenNotice,
 )
 from mediaforge.infrastructure.process.process_runner import ProcessHandle, ProcessRunner
 
@@ -26,6 +28,7 @@ logger = logging.getLogger("mediaforge.infrastructure.engine.download_worker")
 
 MIN_FREE_DISK_BYTES = 50 * 1024 * 1024  # 50 MiB safety floor
 _TEMP_SUFFIXES = (".part", ".ytdl", ".info.json")
+_THUMBNAIL_SUFFIXES = (".webp", ".jpg", ".jpeg", ".png")
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,8 +119,17 @@ class DownloadWorker:
         completed_meta: CompletedMediaMeta | None = None
         skipped_path: str = ""
         tracked_destinations: set[Path] = set()
+        tracked_thumbnails: set[Path] = set()
         error_lines: list[str] = []
         entered_postprocess = False
+
+        safe_title = PathSanitizer.sanitize_component(job.title) if job.title else ""
+        preexisting_thumbs: set[Path] = set()
+        if safe_title and not job.config.save_thumbnail_separately:
+            for ext in _THUMBNAIL_SUFFIXES:
+                cand = out_dir / f"{safe_title}{ext}"
+                if cand.is_file():
+                    preexisting_thumbs.add(cand)
 
         def _handle_line(line: str) -> None:
             nonlocal completed_meta, skipped_path, entered_postprocess
@@ -143,6 +155,8 @@ class DownloadWorker:
                 skipped_path = parsed.file_path
             elif isinstance(parsed, DestinationNotice):
                 tracked_destinations.add(Path(parsed.file_path))
+            elif isinstance(parsed, ThumbnailWrittenNotice):
+                tracked_thumbnails.add(Path(parsed.file_path))
 
         result = ProcessRunner.run_streaming(
             args,
@@ -158,11 +172,26 @@ class DownloadWorker:
             return WorkerOutcome(status=DownloadStatus.PAUSED)
 
         if mode == "cancel" or result.cancelled:
-            self._cleanup_partial_artifacts(out_dir, tracked_destinations, job)
+            self._cleanup_partial_artifacts(
+                out_dir,
+                tracked_destinations,
+                job,
+                tracked_thumbnails=tracked_thumbnails,
+                preexisting_thumbs=preexisting_thumbs,
+                clean_partial=True,
+            )
             logger.info("Job %s cancelled and partial artifacts cleaned", job.job_id)
             return WorkerOutcome(status=DownloadStatus.CANCELLED)
 
         if result.returncode != 0:
+            self._cleanup_partial_artifacts(
+                out_dir,
+                tracked_destinations,
+                job,
+                tracked_thumbnails=tracked_thumbnails,
+                preexisting_thumbs=preexisting_thumbs,
+                clean_partial=False,
+            )
             raw_detail = "\n".join(error_lines or result.stdout_lines[-15:])
             classified = ErrorClassifier.classify(raw_detail, exit_code=result.returncode)
             logger.warning(
@@ -258,33 +287,58 @@ class DownloadWorker:
         out_dir: Path,
         tracked_destinations: set[Path],
         job: DownloadJob,
+        *,
+        tracked_thumbnails: set[Path] | None = None,
+        preexisting_thumbs: set[Path] | None = None,
+        clean_partial: bool = True,
     ) -> None:
-        """Delete `.part`, `.ytdl`, `.tmp.*`, and `.info.json` artifacts for a cancelled job."""
+        """Delete leftover partial files and orphan thumbnail sidecars safely."""
         candidates: set[Path] = set()
+        preserved = preexisting_thumbs or set()
 
-        for dest in tracked_destinations:
-            parent = dest.parent if dest.parent.exists() else out_dir
-            stem = dest.stem
-            name = dest.name
-            for pattern in (
-                f"{name}.part*",
-                f"{name}.ytdl",
-                f"{stem}.*.part*",
-                f"{stem}.ytdl",
-                f"{stem}.tmp.*",
-                f"{stem}.info.json",
-            ):
-                candidates.update(parent.glob(pattern))
+        if clean_partial:
+            for dest in tracked_destinations:
+                parent = dest.parent if dest.parent.exists() else out_dir
+                stem = dest.stem
+                name = dest.name
+                for pattern in (
+                    f"{name}.part*",
+                    f"{name}.ytdl",
+                    f"{stem}.*.part*",
+                    f"{stem}.ytdl",
+                    f"{stem}.tmp.*",
+                    f"{stem}.info.json",
+                ):
+                    candidates.update(parent.glob(pattern))
 
-        # Fallback: clean any partial files referencing job.media_id in out_dir
-        if job.media_id:
-            for suffix in _TEMP_SUFFIXES:
-                candidates.update(out_dir.glob(f"*{job.media_id}*{suffix}*"))
+            if job.media_id:
+                for suffix in _TEMP_SUFFIXES:
+                    candidates.update(out_dir.glob(f"*{job.media_id}*{suffix}*"))
+
+        # Clean orphan thumbnail sidecars created by failed/cancelled runs
+        if not job.config.save_thumbnail_separately:
+            for thumb in tracked_thumbnails or set():
+                if thumb.suffix.lower() in _THUMBNAIL_SUFFIXES and thumb not in preserved:
+                    candidates.add(thumb)
+
+            for dest in tracked_destinations:
+                parent = dest.parent if dest.parent.exists() else out_dir
+                for ext in _THUMBNAIL_SUFFIXES:
+                    cand = parent / f"{dest.stem}{ext}"
+                    if cand not in preserved:
+                        candidates.add(cand)
+
+            if job.title:
+                safe_title = PathSanitizer.sanitize_component(job.title)
+                for ext in _THUMBNAIL_SUFFIXES:
+                    cand = out_dir / f"{safe_title}{ext}"
+                    if cand not in preserved:
+                        candidates.add(cand)
 
         for artifact in candidates:
             if artifact.is_file():
                 try:
                     artifact.unlink()
-                    logger.debug("Cleaned cancelled artifact: %s", artifact)
+                    logger.debug("Cleaned leftover artifact: %s", artifact)
                 except OSError as exc:
                     logger.debug("Could not delete artifact %s: %s", artifact, exc)

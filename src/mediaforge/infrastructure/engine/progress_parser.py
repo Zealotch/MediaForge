@@ -16,6 +16,7 @@ from mediaforge.infrastructure.engine.command_builder import (
 
 _ALREADY_DOWNLOADED_RE = re.compile(r"\[download\]\s+(.+?)\s+has already been downloaded")
 _DESTINATION_RE = re.compile(r"\[download\]\s+Destination:\s+(.+)")
+_THUMBNAIL_WRITTEN_RE = re.compile(r"\[info\]\s+Writing video thumbnail\s+\S+\s+to:\s+(.+)")
 _FALLBACK_PROGRESS_RE = re.compile(
     r"\[download\]\s+([\d.]+)%\s+of\s+~?([\d.]+)([KMGTP]?i?B)\s+at\s+([\d.]+[KMGTP]?i?B/s|Unknown\s+\S+)\s+ETA\s+([\d:]+|Unknown)"
 )
@@ -50,7 +51,20 @@ class DestinationNotice:
     file_path: str
 
 
-ParsedLine = DownloadProgress | CompletedMediaMeta | AlreadyDownloadedNotice | DestinationNotice
+@dataclass(frozen=True, slots=True)
+class ThumbnailWrittenNotice:
+    """Emitted when yt-dlp writes a temporary thumbnail file to disk."""
+
+    file_path: str
+
+
+ParsedLine = (
+    DownloadProgress
+    | CompletedMediaMeta
+    | AlreadyDownloadedNotice
+    | DestinationNotice
+    | ThumbnailWrittenNotice
+)
 
 
 def _safe_int(val: Any) -> int | None:
@@ -107,6 +121,10 @@ class ProgressParser:
         m_dest = _DESTINATION_RE.search(line)
         if m_dest:
             return DestinationNotice(file_path=m_dest.group(1).strip())
+
+        m_thumb = _THUMBNAIL_WRITTEN_RE.search(line)
+        if m_thumb:
+            return ThumbnailWrittenNotice(file_path=m_thumb.group(1).strip())
 
         # Graceful fallback if a custom yt-dlp build emits classic human progress lines
         m_fb = _FALLBACK_PROGRESS_RE.search(line)

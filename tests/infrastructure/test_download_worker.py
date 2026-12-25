@@ -214,3 +214,45 @@ time.sleep(30)
     assert cancel_outcome.status == DownloadStatus.CANCELLED
     assert not part_file.exists()
     assert not ytdl_file.exists()
+
+
+@pytest.mark.integration
+def test_download_worker_cleans_orphan_thumbnail_on_failure_without_touching_unrelated(
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    orphan_webp = out_dir / "Test Song.webp"
+    unrelated_img = out_dir / "Unrelated Cover.webp"
+    unrelated_img.write_bytes(b"keep-me")
+
+    fail_script = tmp_path / "fake_403_with_thumb.py"
+    fail_script.write_text(
+        f"""
+import pathlib, sys
+pathlib.Path(r"{orphan_webp}").write_bytes(b"temp-thumb")
+print(r"[info] Writing video thumbnail 41 to: {orphan_webp}", flush=True)
+print("ERROR: unable to download video data: HTTP Error 403: Forbidden", flush=True)
+sys.exit(1)
+""",
+        encoding="utf-8",
+    )
+
+    job = _make_job(tmp_path)
+    worker = DownloadWorker()
+
+    with patch.object(
+        YtDlpCommandBuilder,
+        "build_download_command",
+        return_value=([sys.executable, str(fail_script)], out_dir),
+    ):
+        outcome = worker.execute(
+            job,
+            ResolvedBinaries(ytdlp=Path(sys.executable)),
+            default_output_dir=out_dir,
+        )
+
+    assert outcome.status == DownloadStatus.FAILED
+    assert outcome.error_category == ErrorCategory.TRANSIENT
+    assert not orphan_webp.exists()
+    assert unrelated_img.exists()

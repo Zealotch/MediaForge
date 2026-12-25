@@ -112,7 +112,7 @@ class QueueItemDelegate(QStyledItemDelegate):
         if st == DownloadStatus.QUEUED:
             return ["start", "pause", "remove"]
         if st == DownloadStatus.RETRYING:
-            return ["pause", "cancel", "remove"]
+            return ["error", "pause", "cancel", "remove"]
         if st == DownloadStatus.PAUSED:
             return ["resume", "cancel"]
         if st in (DownloadStatus.COMPLETED, DownloadStatus.SKIPPED):
@@ -181,6 +181,12 @@ class QueueItemDelegate(QStyledItemDelegate):
             if hovered_btn and action_name in ("cancel", "remove"):
                 btn_bg = QColor(t.danger_subtle)
                 btn_border = QColor(t.danger)
+            elif hovered_btn and action_name == "error" and job.status == DownloadStatus.RETRYING:
+                btn_bg = QColor(t.warning_subtle)
+                btn_border = QColor(t.warning)
+            elif hovered_btn and action_name == "error":
+                btn_bg = QColor(t.danger_subtle)
+                btn_border = QColor(t.danger)
             elif hovered_btn and action_name in ("start", "resume"):
                 btn_bg = QColor(t.accent_subtle)
                 btn_border = QColor(t.accent)
@@ -195,7 +201,9 @@ class QueueItemDelegate(QStyledItemDelegate):
             painter.setBrush(btn_bg)
             painter.drawRoundedRect(rect, 6, 6)
 
-            if action_name in ("error", "cancel") or (hovered_btn and action_name == "remove"):
+            if action_name == "error" and job.status == DownloadStatus.RETRYING:
+                icon_color = t.warning
+            elif action_name in ("error", "cancel") or (hovered_btn and action_name == "remove"):
                 icon_color = t.danger
             elif action_name in ("start", "resume") or hovered_btn:
                 icon_color = t.accent
@@ -288,7 +296,8 @@ class QueueItemDelegate(QStyledItemDelegate):
 
         if stats_text:
             painter.setFont(sub_font)
-            painter.setPen(QColor(t.text_muted))
+            stats_color = t.warning if job.status == DownloadStatus.RETRYING else t.text_muted
+            painter.setPen(QColor(stats_color))
             painter.drawText(
                 QRect(bar_rect.right() + 12, bar_y - 2, stats_w, sub_fm.height() + 4),
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
@@ -384,8 +393,12 @@ class QueueItemDelegate(QStyledItemDelegate):
         if st == DownloadStatus.RETRYING:
             if isinstance(retry_info, tuple) and len(retry_info) == 3:
                 _att, _max, rem = retry_info
-                return f"Retrying in {max(1, int(rem))}s..."
-            return "Retrying..."
+                base = f"Retrying in {max(1, int(rem))}s"
+            else:
+                base = "Retrying"
+            if job.error_message:
+                return f"{base} · {job.error_message}"
+            return f"{base}..."
         if st in (DownloadStatus.COMPLETED, DownloadStatus.SKIPPED):
             return _fmt_bytes(job.file_size) or "100%"
         if st == DownloadStatus.POST_PROCESSING:

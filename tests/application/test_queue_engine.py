@@ -352,3 +352,56 @@ def test_startup_recovery_and_circuit_breaker_pause_resume(qtbot: Any, tmp_path:
         assert engine.circuit_breaker.is_paused() is False
     finally:
         engine.shutdown()
+
+
+@pytest.mark.ui
+@pytest.mark.integration
+def test_circuit_breaker_clamps_retrying_countdown_and_default_threshold(
+    qtbot: Any,
+    tmp_path: Path,
+) -> None:
+    _, settings, _, repo, resolver = _setup_env(tmp_path)
+    # Default threshold must be >= 4 so a 2-item concurrent burst never freezes the queue
+    assert int(settings.get("reliability", "circuit_breaker_threshold", 0)) >= 4
+
+    settings.set("general", "max_concurrency", 1)
+    settings.set("reliability", "automatic_retry", True)
+    settings.set("reliability", "max_retries", 3)
+    settings.set("reliability", "circuit_breaker", True)
+    settings.set("reliability", "circuit_breaker_threshold", 2)
+    settings.set("reliability", "pause_duration", 60)
+    dup = DuplicateService(repo)
+
+    now = [200.0]
+
+    def _always_403(_job: DownloadJob, _w: _FakeWorker) -> WorkerOutcome:
+        return WorkerOutcome(
+            status=DownloadStatus.FAILED,
+            error_category=ErrorCategory.TRANSIENT,
+            error_message="HTTP 403 Forbidden",
+        )
+
+    engine = QueueEngine(
+        repo,
+        settings,
+        resolver,
+        dup,
+        worker_factory=lambda: _FakeWorker(_always_403),
+        clock=lambda: now[0],
+    )
+    try:
+        retry_events: list[tuple[str, float]] = []
+        engine.retry_scheduled.connect(lambda jid, _a, _m, rem: retry_events.append((jid, rem)))
+
+        engine.enqueue_jobs([_make_job("cb1", "mcb1"), _make_job("cb2", "mcb2")])
+        engine.start()
+        qtbot.waitUntil(lambda: engine.circuit_breaker.is_paused(), timeout=3000)
+
+        # Once circuit breaker trips for 60s, EVERY retrying job must sync to >= 55s (not 3s/12s!)
+        latest_by_job: dict[str, float] = {}
+        for jid, rem in retry_events:
+            latest_by_job[jid] = rem
+        assert latest_by_job.get("cb1", 0.0) >= 55.0
+        assert latest_by_job.get("cb2", 0.0) >= 55.0
+    finally:
+        engine.shutdown()

@@ -184,3 +184,40 @@ def test_organize_auto_folder_and_filename_templates(tmp_path: Path) -> None:
     assert "%(artist,uploader|Unknown Artist)s" in out_tmpl
     assert "%(album,playlist_title|Unknown Album)s" in out_tmpl
     assert "003 - %(title)s [org12345].%(ext)s" in out_tmpl
+
+
+def test_js_runtime_flag_injected_for_analyze_and_download(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    deno_path = bin_dir / "deno.exe"
+    node_path = bin_dir / "node.exe"
+
+    deno_bins = ResolvedBinaries(
+        ytdlp=bin_dir / "yt-dlp.exe",
+        ffmpeg=bin_dir / "ffmpeg.exe",
+        js_runtime=deno_path,
+    )
+    analyze_args = YtDlpCommandBuilder.build_analyze_command(
+        "https://music.youtube.com/watch?v=HszXyiAtBwo", deno_bins
+    )
+    assert "--js-runtimes" in analyze_args
+    assert analyze_args[analyze_args.index("--js-runtimes") + 1] == f"deno:{deno_path}"
+
+    node_bins = ResolvedBinaries(
+        ytdlp=bin_dir / "yt-dlp.exe",
+        ffmpeg=bin_dir / "ffmpeg.exe",
+        js_runtime=node_path,
+    )
+    job = DownloadJob(
+        job_id="js1",
+        media_id="HszXyiAtBwo",
+        source_url="https://music.youtube.com/watch?v=HszXyiAtBwo",
+        title="Track",
+        config=JobConfig(media_type=MediaType.AUDIO, audio_format="m4a"),
+    )
+    dl_args, _ = YtDlpCommandBuilder.build_download_command(
+        job,
+        node_bins,
+        default_output_dir=tmp_path / "dl",
+    )
+    assert "--js-runtimes" in dl_args
+    assert dl_args[dl_args.index("--js-runtimes") + 1] == f"node:{node_path}"

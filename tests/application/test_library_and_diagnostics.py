@@ -9,9 +9,15 @@ from typing import Any
 
 import pytest
 
-from mediaforge.application import DiagnosticsReport, DiagnosticsService, LibraryService
+from mediaforge.application import (
+    DiagnosticsReport,
+    DiagnosticsService,
+    LibraryService,
+    UpdateCheckResult,
+    UpdateResult,
+)
 from mediaforge.domain.models import DownloadJob, DownloadStatus, FileStatus, JobConfig, MediaType
-from mediaforge.infrastructure.engine import BinaryResolver, ThumbnailFetcher
+from mediaforge.infrastructure.engine import BinaryResolver, BinaryUpdater, ThumbnailFetcher
 from mediaforge.infrastructure.persistence import DatabaseManager, DownloadRepository
 from mediaforge.infrastructure.storage import AppPaths, CacheStore, SettingsStore
 
@@ -128,5 +134,78 @@ def test_diagnostics_service_async_report_backup_and_cache_clear(
         assert cblocker.args[0] == 1
         assert not thumb.exists()
         assert len(list(paths.cache_dir.glob("*.json"))) == 1
+    finally:
+        diag.shutdown()
+
+
+@pytest.mark.ui
+@pytest.mark.integration
+def test_diagnostics_active_download_guard_and_24h_update_throttle(
+    qtbot: Any,
+    tmp_path: Path,
+) -> None:
+    app_dir = tmp_path / "app"
+    (app_dir / "data").mkdir(parents=True)
+    paths = AppPaths.resolve(app_dir=app_dir, portable_override=True)
+    settings = SettingsStore(paths)
+    settings.set("paths", "ytdlp", sys.executable)
+    db = DatabaseManager(paths.db_path)
+    db.initialize()
+    cache = CacheStore(paths)
+    resolver = BinaryResolver(paths, settings)
+
+    class _StubUpdater(BinaryUpdater):
+        def __init__(self) -> None:
+            super().__init__()
+            self.update_calls = 0
+
+        def check_ytdlp_update(self, current_version: str, **_kwargs: Any) -> UpdateCheckResult:
+            return UpdateCheckResult(
+                current_version=current_version,
+                latest_version="2026.12.12",
+                update_available=True,
+                asset_url="https://example.invalid/yt-dlp.exe",
+                checksums_url="https://example.invalid/SHA2-256SUMS",
+                asset_name="yt-dlp.exe",
+            )
+
+        def update_ytdlp(self, target_path: Path, **_kwargs: Any) -> UpdateResult:
+            self.update_calls += 1
+            return UpdateResult(success=True, message="Updated", new_version="2026.12.12")
+
+    stub = _StubUpdater()
+    workers_active = [True]
+    now = [1_000_000.0]
+
+    diag = DiagnosticsService(
+        paths,
+        settings,
+        db,
+        resolver,
+        cache,
+        active_workers_check=lambda: workers_active[0],
+        binary_updater=stub,
+        clock=lambda: now[0],
+    )
+    try:
+        # 1) Active-download guard refuses safely without invoking updater
+        with qtbot.waitSignal(diag.ytdlp_update_finished, timeout=3000) as blocker:
+            diag.update_ytdlp_async()
+        assert blocker.args[0] is False
+        assert "active" in blocker.args[1].lower()
+        assert stub.update_calls == 0
+
+        # 2) Startup update check runs once and then throttles for 24h
+        with qtbot.waitSignal(diag.update_check_finished, timeout=3000) as chk:
+            assert diag.check_updates_async(only_if_due=True) is True
+        assert chk.args[0].update_available is True
+
+        # Within 24h -> skipped
+        now[0] += 3600.0
+        assert diag.check_updates_async(only_if_due=True) is False
+
+        # After 24h -> due again
+        now[0] += 86400.0
+        assert diag.is_startup_update_check_due() is True
     finally:
         diag.shutdown()
