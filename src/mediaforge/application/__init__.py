@@ -1,7 +1,17 @@
-"""Application layer: use-case orchestrators bridging domain and infrastructure.
+"""Application layer public exports."""
 
-Contains `queue_engine`, `analyzer_service`, `library_service`, and
-`diagnostics_service`.
-Layer rule: MAY import `domain` and `infrastructure` (and `PySide6.QtCore` only for
-thread-safe signal bridges if needed). MUST NOT import `presentation` or QtWidgets.
-"""
+from mediaforge.application.analyzer_service import AnalyzerService
+from mediaforge.application.diagnostics_service import DiagnosticsReport, DiagnosticsService
+from mediaforge.application.duplicate_service import DuplicateService
+from mediaforge.application.library_service import LibraryService
+from mediaforge.application.queue_engine import EnqueueReport, QueueEngine
+
+__all__ = [
+    "AnalyzerService",
+    "DiagnosticsReport",
+    "DiagnosticsService",
+    "DuplicateService",
+    "EnqueueReport",
+    "LibraryService",
+    "QueueEngine",
+]
