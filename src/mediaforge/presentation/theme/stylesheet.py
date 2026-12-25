@@ -235,6 +235,13 @@ QPushButton[variant="danger"]:hover {{
     border-color: {t.danger_hover};
 }}
 
+QPushButton[variant="danger"]:disabled {{
+    background-color: {t.bg_surface};
+    color: {t.text_muted};
+    border-color: {t.border_subtle};
+    font-weight: 500;
+}}
+
 /* Segmented Toggle Buttons */
 QPushButton[segmented="true"] {{
     background-color: transparent;

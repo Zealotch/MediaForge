@@ -204,7 +204,6 @@ class MainWindow(QMainWindow):
 
     def _wire_signals(self) -> None:
         self.sidebar.page_selected.connect(self.navigate_to)
-        self.sidebar.theme_toggle_requested.connect(self._toggle_theme)
         self.clipboard_banner.analyze_requested.connect(self._on_clipboard_analyze)
 
         for view in (
@@ -326,10 +325,6 @@ class MainWindow(QMainWindow):
     def _focus_download_url(self) -> None:
         self.navigate_to(0)
         self.download_view.focus_url_input()
-
-    def _toggle_theme(self) -> None:
-        tokens = self._theme.toggle()
-        self._settings.set_setting("interface", "theme", tokens.name)
 
     def _on_theme_applied(self, tokens: ThemeTokens) -> None:
         self._btn_rec_close.setIcon(render_svg_icon("close", color=tokens.text_secondary, size=14))

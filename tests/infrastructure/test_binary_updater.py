@@ -46,6 +46,14 @@ def test_version_comparison_and_sha256sums_parser() -> None:
     assert parse_sha256sums(sums, "yt-dlp.exe") == digest
     assert parse_sha256sums(sums, "missing.exe") is None
 
+    from mediaforge.infrastructure.engine.binary_resolver import _clean_version_line
+
+    raw_ff = (
+        "ffmpeg version 7.1.1-essentials_build-www.gyan.dev "
+        "Copyright (c) 2000-2025 the FFmpeg developers"
+    )
+    assert _clean_version_line("ffmpeg", raw_ff) == "7.1.1-essentials_build"
+
 
 def test_check_ytdlp_update_available_equal_and_errors() -> None:
     updater = BinaryUpdater()

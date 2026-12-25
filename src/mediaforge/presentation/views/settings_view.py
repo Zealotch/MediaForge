@@ -39,7 +39,7 @@ from mediaforge.application.settings_service import SettingsService
 from mediaforge.domain.models import StorageMode
 from mediaforge.domain.naming import TemplateEngine
 from mediaforge.presentation.theme.theme_manager import ThemeManager
-from mediaforge.presentation.widgets.common import StatusPill
+from mediaforge.presentation.widgets.common import StatusPill, repolish
 from mediaforge.presentation.widgets.profile_editor_dialog import ProfileEditorDialog
 
 _SECTIONS = (
@@ -94,7 +94,8 @@ class SettingsView(QWidget):
         # Left sub-nav
         self.nav_list = QListWidget(self)
         self.nav_list.setProperty("role", "settings_nav")
-        self.nav_list.setFixedWidth(210)
+        self.nav_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.nav_list.setFixedWidth(220)
         self.nav_list.addItems(list(_SECTIONS))
         self.nav_list.setCurrentRow(0)
         body.addWidget(self.nav_list)
@@ -413,7 +414,7 @@ class SettingsView(QWidget):
         self.btn_backup_db.clicked.connect(self._backup_database)
 
         self.btn_clear_cache = QPushButton("Clear Thumbnail Cache", diag_card)
-        self.btn_clear_cache.setProperty("variant", "ghost")
+        self.btn_clear_cache.setProperty("variant", "subtle_danger")
         self.btn_clear_cache.clicked.connect(self._diagnostics.clear_thumbnail_cache_async)
 
         btn_row.addWidget(self.btn_run_diag)
@@ -788,17 +789,23 @@ class SettingsView(QWidget):
 
     def _on_update_check_finished(self, result_obj: object) -> None:
         self.btn_check_updates.setEnabled(True)
-        self.btn_update_ytdlp.setEnabled(True)
         if not isinstance(result_obj, UpdateCheckResult):
+            self.btn_update_ytdlp.setEnabled(True)
             return
         self._latest_update_check = result_obj
         if result_obj.error:
+            self.btn_update_ytdlp.setEnabled(True)
+            self.btn_update_ytdlp.setProperty("variant", "secondary")
+            repolish(self.btn_update_ytdlp)
             self.pill_ytdlp_update.set_status("Check failed", variant="warning")
             self.lbl_update_status.setText(result_obj.error)
             self.lbl_update_status.show()
             return
 
         if result_obj.update_available:
+            self.btn_update_ytdlp.setEnabled(True)
+            self.btn_update_ytdlp.setProperty("variant", "primary")
+            repolish(self.btn_update_ytdlp)
             self.pill_ytdlp_update.set_status(
                 f"Update available: {result_obj.latest_version}",
                 variant="warning",
@@ -808,6 +815,9 @@ class SettingsView(QWidget):
                 f"Installed: {cur}  •  Latest: {result_obj.latest_version}"
             )
         else:
+            self.btn_update_ytdlp.setEnabled(False)
+            self.btn_update_ytdlp.setProperty("variant", "secondary")
+            repolish(self.btn_update_ytdlp)
             self.pill_ytdlp_update.set_status(
                 f"Up to date ({result_obj.latest_version or result_obj.current_version})",
                 variant="success",
@@ -825,17 +835,20 @@ class SettingsView(QWidget):
 
     def _on_ytdlp_update_finished(self, success: bool, message: str, new_version: str) -> None:
         self.btn_check_updates.setEnabled(True)
-        self.btn_update_ytdlp.setEnabled(True)
         self.progress_ytdlp_update.hide()
         self.lbl_update_status.setText(message)
         self.lbl_update_status.show()
         if success:
             self._latest_update_check = None
+            self.btn_update_ytdlp.setEnabled(False)
+            self.btn_update_ytdlp.setProperty("variant", "secondary")
+            repolish(self.btn_update_ytdlp)
             ver_label = f" ({new_version})" if new_version else ""
             self.pill_ytdlp_update.set_status(f"Up to date{ver_label}", variant="success")
             self.toast_requested.emit(message, "success")
             self.run_diagnostics()
         else:
+            self.btn_update_ytdlp.setEnabled(True)
             self.pill_ytdlp_update.set_status("Update blocked", variant="warning")
             self.toast_requested.emit(message, "warning")
 

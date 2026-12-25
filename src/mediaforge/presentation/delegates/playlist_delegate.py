@@ -11,7 +11,7 @@ from PySide6.QtCore import (
     QSize,
     Qt,
 )
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
 from mediaforge.domain.models import PlaylistItem, PrecheckResult, PrecheckState
@@ -41,7 +41,7 @@ class PlaylistItemDelegate(QStyledItemDelegate):
         index: ModelIndex,
     ) -> QSize:
         fm = QFontMetrics(option.font)
-        height = max(54, fm.height() * 2 + 24)
+        height = max(58, fm.height() * 2 + 26)
         return QSize(option.rect.width(), height)
 
     def _checkbox_rect(self, rect: QRect) -> QRect:
@@ -73,12 +73,15 @@ class PlaylistItemDelegate(QStyledItemDelegate):
         # Row background
         if is_selected:
             bg = QColor(t.bg_selected)
+            border_color = QColor(t.border_default)
         elif is_hover:
             bg = QColor(t.bg_hover)
+            border_color = QColor(t.border_default)
         else:
             bg = QColor(t.bg_surface)
+            border_color = QColor(t.border_subtle)
 
-        painter.setPen(QPen(QColor(t.border_subtle), 1.0))
+        painter.setPen(QPen(border_color, 1.0))
         painter.setBrush(bg)
         painter.drawRoundedRect(rect, 8, 8)
 
@@ -105,15 +108,15 @@ class PlaylistItemDelegate(QStyledItemDelegate):
             painter.setBrush(QColor(t.bg_input))
             painter.drawRoundedRect(cb_rect, 4, 4)
 
-        # Track Index (001)
-        idx_font = QFont(option.font)
-        idx_font.setPointSize(max(8, idx_font.pointSize() - 1))
+        # Track Index (tabular monospace right-aligned: 001 .. 1194)
+        idx_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        idx_font.setPixelSize(11)
         painter.setFont(idx_font)
         painter.setPen(QColor(t.text_muted))
-        idx_rect = QRect(cb_rect.right() + 12, rect.top(), 34, rect.height())
+        idx_rect = QRect(cb_rect.right() + 10, rect.top(), 38, rect.height())
         painter.drawText(
             idx_rect,
-            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
             f"{item.index:03d}",
         )
 
@@ -139,23 +142,25 @@ class PlaylistItemDelegate(QStyledItemDelegate):
         painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, pill_text)
 
         # Title + Subtitle
-        text_left = idx_rect.right() + 6
+        text_left = idx_rect.right() + 12
         text_width = max(40, pill_rect.left() - text_left - 12)
 
         title_font = QFont(option.font)
-        title_font.setWeight(QFont.Weight.DemiBold)
+        title_font.setPixelSize(13)
+        title_font.setWeight(QFont.Weight.Medium)
         title_fm = QFontMetrics(title_font)
         title_color = QColor(t.text_primary if item.available else t.text_muted)
         elided_title = title_fm.elidedText(item.title, Qt.TextElideMode.ElideRight, text_width)
 
         sub_font = QFont(option.font)
-        sub_font.setPointSize(max(8, sub_font.pointSize() - 1))
+        sub_font.setPixelSize(11)
         sub_fm = QFontMetrics(sub_font)
         subtitle_parts = [p for p in (item.uploader or item.channel, item.formatted_duration) if p]
         subtitle = "  •  ".join(subtitle_parts) or "Unknown duration"
         elided_sub = sub_fm.elidedText(subtitle, Qt.TextElideMode.ElideRight, text_width)
 
-        total_text_h = title_fm.height() + sub_fm.height() + 2
+        gap = 5
+        total_text_h = title_fm.height() + sub_fm.height() + gap
         top_y = rect.top() + (rect.height() - total_text_h) // 2
 
         painter.setFont(title_font)
@@ -169,7 +174,7 @@ class PlaylistItemDelegate(QStyledItemDelegate):
         painter.setFont(sub_font)
         painter.setPen(QColor(t.text_secondary))
         painter.drawText(
-            QRect(text_left, top_y + title_fm.height() + 2, text_width, sub_fm.height()),
+            QRect(text_left, top_y + title_fm.height() + gap, text_width, sub_fm.height()),
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
             elided_sub,
         )

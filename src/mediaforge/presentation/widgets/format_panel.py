@@ -315,18 +315,45 @@ class FormatPanel(QFrame):
         is_playlist = self._is_playlist_mode or (
             self._media_info is not None and self._media_info.is_playlist
         )
+        first_item = (
+            self._media_info.playlist_items[0]
+            if (is_playlist and self._media_info is not None and self._media_info.playlist_items)
+            else None
+        )
         if not is_playlist and filename_tmpl:
             filename_tmpl = (
                 TemplateEngine.strip_playlist_index(filename_tmpl) or "%(title)s.%(ext)s"
             )
+        elif is_playlist:
+            idx_num = first_item.index if (first_item is not None and first_item.index > 0) else 1
+            filename_tmpl = TemplateEngine.inject_playlist_index(filename_tmpl, idx_num, pad=3)
 
         ext = (
             sel.audio_format
             if sel.media_type == MediaType.AUDIO and sel.audio_format
             else (prof.video_container if prof else "mp4")
         )
-        if self._media_info is not None:
+        if first_item is not None and self._media_info is not None:
             ctx: dict[str, object] = {
+                "title": first_item.title,
+                "id": first_item.media_id,
+                "artist": first_item.uploader or self._media_info.artist,
+                "album": (
+                    self._media_info.playlist_info.title
+                    if self._media_info.playlist_info
+                    else self._media_info.title
+                ),
+                "uploader": first_item.uploader or self._media_info.uploader,
+                "channel": first_item.channel or self._media_info.channel,
+                "playlist_title": (
+                    self._media_info.playlist_info.title if self._media_info.playlist_info else ""
+                ),
+                "playlist_index": first_item.index or 1,
+                "ext": ext,
+            }
+            fallback_title = first_item.title
+        elif self._media_info is not None:
+            ctx = {
                 "title": self._media_info.title,
                 "id": self._media_info.media_id,
                 "artist": self._media_info.artist,

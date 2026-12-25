@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QStringListModel, Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -274,7 +276,7 @@ class DownloadView(QWidget):
         self.btn_toggle_pl_opts = QPushButton("Download Options", header_card)
         self.btn_toggle_pl_opts.setProperty("variant", "secondary")
         self.btn_toggle_pl_opts.setCheckable(True)
-        self.btn_toggle_pl_opts.setChecked(True)
+        self.btn_toggle_pl_opts.setChecked(False)
         self.btn_toggle_pl_opts.toggled.connect(self._toggle_playlist_options)
 
         h_layout.addLayout(title_col, stretch=1)
@@ -293,11 +295,11 @@ class DownloadView(QWidget):
         self.cmb_pl_filter.addItems(["All", "New Only", "Downloaded", "In Queue"])
 
         self.btn_pl_select_new = QPushButton("Select New", page)
-        self.btn_pl_select_new.setProperty("variant", "ghost")
+        self.btn_pl_select_new.setProperty("variant", "secondary")
         self.btn_pl_select_all = QPushButton("Select All", page)
-        self.btn_pl_select_all.setProperty("variant", "ghost")
+        self.btn_pl_select_all.setProperty("variant", "secondary")
         self.btn_pl_clear = QPushButton("Clear", page)
-        self.btn_pl_clear.setProperty("variant", "ghost")
+        self.btn_pl_clear.setProperty("variant", "subtle_danger")
 
         toolbar.addWidget(self.txt_pl_search, stretch=1)
         toolbar.addWidget(self.cmb_pl_filter)
@@ -322,7 +324,7 @@ class DownloadView(QWidget):
         self.playlist_list.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
         layout.addWidget(self.playlist_list, stretch=1)
 
-        # Docked/Collapsible Playlist FormatPanel
+        # Docked/Collapsible Playlist FormatPanel (collapsed by default to maximize list space)
         self.playlist_format_panel = FormatPanel(
             self._settings,
             self._theme,
@@ -332,7 +334,30 @@ class DownloadView(QWidget):
         self.playlist_format_panel.customize_profile_requested.connect(
             self.customize_profile_requested.emit
         )
+        self.playlist_format_panel.configuration_changed.connect(
+            self._update_playlist_options_summary
+        )
+        self.playlist_format_panel.hide()
         layout.addWidget(self.playlist_format_panel)
+
+        # Compact 1-line summary bar shown above bottom action bar
+        self.pl_options_bar = QFrame(page)
+        self.pl_options_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.pl_options_bar.setProperty("surface", "card")
+        sum_lay = QHBoxLayout(self.pl_options_bar)
+        sum_lay.setContentsMargins(14, 8, 12, 8)
+        sum_lay.setSpacing(10)
+
+        self.lbl_pl_options_summary = QLabel("", self.pl_options_bar)
+        self.lbl_pl_options_summary.setProperty("role", "subtitle")
+        self.btn_pl_change_opts = QPushButton("Change Options", self.pl_options_bar)
+        self.btn_pl_change_opts.setProperty("variant", "secondary")
+        self.btn_pl_change_opts.clicked.connect(self.btn_toggle_pl_opts.toggle)
+
+        sum_lay.addWidget(self.lbl_pl_options_summary, stretch=1)
+        sum_lay.addWidget(self.btn_pl_change_opts)
+        layout.addWidget(self.pl_options_bar)
+        self._update_playlist_options_summary()
 
         # Sticky Bottom Action Bar (centered)
         bottom = QHBoxLayout()
@@ -468,6 +493,7 @@ class DownloadView(QWidget):
         self._current_media = info_obj
         self._current_prechecks = prechecks
         self._refresh_url_completer()
+        self.txt_url.setCursorPosition(0)
 
         if info_obj.is_playlist:
             self._populate_playlist_view(info_obj, prechecks)
@@ -538,6 +564,8 @@ class DownloadView(QWidget):
         self.cmb_pl_filter.setCurrentIndex(0)
         self.playlist_model.load_items(info.playlist_items, prechecks)
         self.playlist_format_panel.set_media_info(info)
+        self.btn_toggle_pl_opts.setChecked(False)
+        self._update_playlist_options_summary()
         self.stack.setCurrentIndex(2)
 
     def _on_thumbnail_ready(self, media_id: str, data: bytes) -> None:
@@ -555,6 +583,27 @@ class DownloadView(QWidget):
 
     def _toggle_playlist_options(self, visible: bool) -> None:
         self.playlist_format_panel.setVisible(visible)
+        self.pl_options_bar.setVisible(not visible)
+        self.btn_pl_change_opts.setText("Hide Options" if visible else "Change Options")
+
+    def _update_playlist_options_summary(self) -> None:
+        sel = self.playlist_format_panel.current_selection()
+        prof = self.playlist_format_panel.active_profile()
+        out_dir = (
+            sel.output_dir
+            or (prof.output_dir if prof else "")
+            or self._settings.get_default_download_dir()
+        )
+        out_display = os.path.normpath(out_dir) if out_dir else "Default folder"
+        fmt_tag = (
+            sel.audio_format.upper()
+            if sel.audio_format
+            else (prof.video_container.upper() if prof else sel.video_quality)
+        )
+        self.lbl_pl_options_summary.setText(
+            f"Profile: {sel.profile_name}  ·  {sel.media_type.value} {fmt_tag}"
+            f"  ·  Save to: {out_display}"
+        )
 
     def _on_playlist_selection_changed(self, selected: int, total: int) -> None:
         self.pill_pl_selected.set_status(f"Selected: {selected} / {total}", variant="accent")

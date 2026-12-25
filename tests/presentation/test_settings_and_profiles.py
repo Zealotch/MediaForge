@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PySide6.QtCore import Qt
 
-from mediaforge.application import DiagnosticsService, SettingsService
+from mediaforge.application import DiagnosticsService, SettingsService, UpdateCheckResult
 from mediaforge.domain.models import DownloadProfile, MediaType
 from mediaforge.infrastructure.engine import BinaryResolver
 from mediaforge.infrastructure.persistence import DatabaseManager
@@ -66,6 +67,21 @@ def test_settings_view_theme_concurrency_diagnostics_and_logs(
             view.run_diagnostics()
         assert "yt-dlp" in view.lbl_diag_output.text()
         assert "sqlite" in view.lbl_diag_output.text()
+
+        # Sub-nav never shows horizontal scrollbar & built-in Delete is disabled
+        assert view.nav_list.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        view.list_profiles.setCurrentRow(0)
+        assert view.btn_prof_del.isEnabled() is False
+
+        # Up-to-date yt-dlp check demotes/disables Update button
+        view._on_update_check_finished(
+            UpdateCheckResult(
+                current_version="2026.12.12",
+                latest_version="2026.12.12",
+                update_available=False,
+            )
+        )
+        assert view.btn_update_ytdlp.isEnabled() is False
 
         # Bounded logs viewer
         (paths.logs_dir / "app.log").write_text(

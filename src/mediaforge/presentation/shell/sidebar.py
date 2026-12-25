@@ -31,7 +31,6 @@ class SidebarNav(QFrame):
     """Left navigation rail supporting expanded (~212px) and icon-only (~64px) modes."""
 
     page_selected = Signal(int)
-    theme_toggle_requested = Signal()
     collapsed_changed = Signal(bool)
 
     EXPANDED_WIDTH = 212
@@ -104,20 +103,6 @@ class SidebarNav(QFrame):
         self._queue_badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._queue_badge.hide()
         self._nav_buttons[1].installEventFilter(self)
-
-        # Divider + Theme Toggle
-        div = QFrame(self)
-        div.setProperty("surface", "divider")
-        root.addSpacing(4)
-        root.addWidget(div)
-        root.addSpacing(4)
-
-        self._btn_theme = QPushButton("Light Mode", self)
-        self._btn_theme.setProperty("nav", True)
-        self._btn_theme.setIconSize(QSize(18, 18))
-        self._btn_theme.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_theme.clicked.connect(self.theme_toggle_requested.emit)
-        root.addWidget(self._btn_theme)
 
         self._theme.theme_applied.connect(self._apply_theme)
         self._apply_theme(self._theme.tokens)
@@ -200,7 +185,6 @@ class SidebarNav(QFrame):
         if self._queue_count > 0:
             self._position_queue_badge()
 
-        self._update_theme_button_text(self._theme.tokens)
         self.collapsed_changed.emit(collapsed)
 
     def toggle_collapsed(self) -> None:
@@ -227,19 +211,3 @@ class SidebarNav(QFrame):
                     size=18,
                 )
             )
-        self._update_theme_button_text(tokens)
-
-    def _update_theme_button_text(self, tokens: ThemeTokens) -> None:
-        is_dark = tokens.name == "dark"
-        icon_name = "sun" if is_dark else "moon"
-        label = "Light Mode" if is_dark else "Dark Mode"
-        self._btn_theme.setIcon(
-            render_svg_icon(
-                icon_name,
-                color=tokens.text_secondary,
-                active_color=tokens.text_primary,
-                size=18,
-            )
-        )
-        self._btn_theme.setText("" if self._collapsed else label)
-        self._btn_theme.setToolTip(label)

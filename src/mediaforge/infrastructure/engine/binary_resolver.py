@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -13,6 +14,21 @@ from mediaforge.infrastructure.storage.app_paths import AppPaths
 from mediaforge.infrastructure.storage.settings_store import SettingsStore
 
 logger = logging.getLogger("mediaforge.infrastructure.engine.binary_resolver")
+
+_FFMPEG_VER_RE = re.compile(r"^(?:ffmpeg|ffprobe)\s+version\s+(\S+)", re.IGNORECASE)
+
+
+def _clean_version_line(name: str, first_line: str) -> str:
+    """Extract concise version token (e.g. stripping FFmpeg copyright banner)."""
+    cleaned = first_line.strip()
+    if name.lower() in ("ffmpeg", "ffprobe"):
+        m = _FFMPEG_VER_RE.match(cleaned)
+        if m:
+            ver = m.group(1)
+            return ver.split("-www.")[0]
+    if len(cleaned) > 80:
+        return cleaned[:77] + "..."
+    return cleaned
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,12 +129,11 @@ class BinaryResolver:
                     if (completed.stdout.strip() or completed.stderr.strip())
                     else "unknown"
                 )
-                if len(first_line) > 80:
-                    first_line = first_line[:77] + "..."
+                version_str = _clean_version_line(name, first_line)
                 return BinaryStatus(
                     name=name,
                     path=exe_path,
-                    version=first_line,
+                    version=version_str,
                     available=True,
                     required=required,
                     source=source,

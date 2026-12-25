@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListView,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -175,17 +176,20 @@ class LibraryView(QWidget):
 
     def _build_detail_drawer(self) -> QFrame:
         self.drawer = QFrame(self)
+        self.drawer.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.drawer.setProperty("surface", "card")
-        self.drawer.setFixedWidth(300)
+        self.drawer.setFixedWidth(304)
         d_layout = QVBoxLayout(self.drawer)
         d_layout.setContentsMargins(16, 14, 16, 16)
-        d_layout.setSpacing(10)
+        d_layout.setSpacing(12)
 
         head = QHBoxLayout()
         lbl_d = QLabel("Media Details", self.drawer)
         lbl_d.setProperty("role", "section")
         self.btn_close_drawer = QToolButton(self.drawer)
         self.btn_close_drawer.setProperty("variant", "ghost")
+        self.btn_close_drawer.setProperty("icon_only", True)
+        self.btn_close_drawer.setFixedSize(26, 26)
         self.btn_close_drawer.clicked.connect(self.drawer.hide)
         head.addWidget(lbl_d)
         head.addStretch()
@@ -193,7 +197,7 @@ class LibraryView(QWidget):
         d_layout.addLayout(head)
 
         self.lbl_drawer_thumb = QLabel("No Cover", self.drawer)
-        self.lbl_drawer_thumb.setFixedSize(268, 150)
+        self.lbl_drawer_thumb.setFixedSize(272, 153)
         self.lbl_drawer_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_drawer_thumb.setProperty("surface", "elevated")
         d_layout.addWidget(self.lbl_drawer_thumb)
@@ -201,6 +205,9 @@ class LibraryView(QWidget):
         self.lbl_drawer_title = QLabel("-", self.drawer)
         self.lbl_drawer_title.setProperty("role", "section")
         self.lbl_drawer_title.setWordWrap(True)
+        self.lbl_drawer_title.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum
+        )
         d_layout.addWidget(self.lbl_drawer_title)
 
         self.pill_drawer_status = StatusPill("Available", variant="success", parent=self.drawer)
@@ -231,7 +238,7 @@ class LibraryView(QWidget):
         self.btn_redownload.clicked.connect(self._redownload_selected)
 
         self.btn_remove = QPushButton("Remove from Library", self.drawer)
-        self.btn_remove.setProperty("variant", "ghost")
+        self.btn_remove.setProperty("variant", "subtle_danger")
         self.btn_remove.clicked.connect(self._remove_selected)
 
         d_layout.addWidget(self.btn_open)
@@ -341,12 +348,16 @@ class LibraryView(QWidget):
 
     def _set_drawer_pixmap(self, pm: QPixmap | None) -> None:
         if pm is not None and not pm.isNull():
+            target = self.lbl_drawer_thumb.size()
             scaled = pm.scaled(
-                self.lbl_drawer_thumb.size(),
+                target,
                 Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                 Qt.TransformationMode.SmoothTransformation,
             )
-            self.lbl_drawer_thumb.setPixmap(scaled)
+            x = max(0, (scaled.width() - target.width()) // 2)
+            y = max(0, (scaled.height() - target.height()) // 2)
+            cropped = scaled.copy(x, y, target.width(), target.height())
+            self.lbl_drawer_thumb.setPixmap(cropped)
             self.lbl_drawer_thumb.setText("")
         else:
             self.lbl_drawer_thumb.setPixmap(QPixmap())

@@ -107,8 +107,10 @@ def test_shell_navigation_theme_clipboard_and_log_tail(qtbot: Any, tmp_path: Pat
         assert window.sidebar.is_collapsed is True
         assert window.sidebar.width() == window.sidebar.COLLAPSED_WIDTH
 
-        # Theme toggle persists to SettingsService
-        window.sidebar.theme_toggle_requested.emit()
+        # Theme switching belongs in Settings (not Sidebar)
+        assert not hasattr(window.sidebar, "_btn_theme")
+        light_idx = window.settings_view.cmb_theme.findData("light")
+        window.settings_view.cmb_theme.setCurrentIndex(light_idx)
         assert settings_service.get_theme_name() == "light"
 
         # Clipboard banner triggers analyze without crashing
@@ -209,8 +211,13 @@ def test_download_view_single_playlist_and_quick_download_flows(
         pl_pre = {
             p.media_id: PrecheckResult(PrecheckState.NEW, p.media_id, "Ready") for p in pl_items
         }
+        dv.txt_url.setText("https://www.youtube.com/playlist?list=PL_1&very_long_param=1234567890")
         dv._on_analysis_finished(pl_info, pl_pre)
         assert dv.stack.currentIndex() == 2
+        assert dv.txt_url.cursorPosition() == 0
+        assert dv.playlist_format_panel.isHidden() is True
+        assert not dv.pl_options_bar.isHidden()
+        assert "001 - Song 1.m4a" in dv.playlist_format_panel.lbl_preview.toolTip()
         assert dv.playlist_model.selected_count() == 3
 
         with patch.object(queue_engine, "enqueue_jobs", wraps=queue_engine.enqueue_jobs) as spy_enq:
