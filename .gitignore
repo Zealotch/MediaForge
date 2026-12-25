@@ -1,0 +1,48 @@
+# Python / Virtual Environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+*.egg
+
+# Build & Packaging Artifacts
+build/
+dist/
+*.manifest
+*.spec.bak
+
+# Runtime Data, Logs & Local Binaries (NEVER commit)
+data/
+logs/
+*.log
+bin/*.exe
+bin/ffmpeg*
+bin/ffprobe*
+bin/yt-dlp*
+bin/deno*
+
+# Local Test / Scratch / Media Outputs
+downloads_test/
+test_out/
+scratch/
+test_playlist.json
+test_single*.json
+title.txt
+
+# Tooling Caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# OS & IDE Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

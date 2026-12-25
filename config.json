@@ -1,0 +1,36 @@
+{
+    "general": {
+        "download_folder": "D:/DOWNLOAD",
+        "temp_folder": "",
+        "default_mode": "video",
+        "default_format": "best",
+        "default_quality": "1080p",
+        "queue_mode": "fast"
+    },
+    "input": {
+        "auto_analyze_paste": true,
+        "monitor_clipboard": true,
+        "enable_drag_drop": true
+    },
+    "quick_download": {
+        "confirm_quick_download": true,
+        "default_profile": "",
+        "last_used_profile": ""
+    },
+    "paths": {
+        "ytdlp": "",
+        "ffmpeg": ""
+    },
+    "interface": {
+        "theme": "dark"
+    },
+    "metadata": {
+        "embed_metadata": true,
+        "embed_cover": true,
+        "use_playlist_album": true
+    },
+    "auth": {
+        "use_cookies": true,
+        "browser": "firefox"
+    }
+}
