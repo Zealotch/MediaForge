@@ -1,22 +1,28 @@
 <div align="center">
 
-<h1>
-  <img src="docs/assets/app_icon.png" width="44" height="44" align="absmiddle" alt="MediaForge Icon">&nbsp; MediaForge
-</h1>
+<img src="docs/assets/app_icon.png" width="104" height="104" alt="MediaForge Icon">
 
-**Modern, open-source desktop media downloader and local library manager**<br>
-Powered by **PySide6**, **yt-dlp**, and **FFmpeg** — strictly cookie-free.
+<h1>MediaForge</h1>
 
-[![CI](https://github.com/Zealotch/MediaForge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Zealotch/MediaForge/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Zealotch/MediaForge?label=Release&color=3b82f6)](https://github.com/Zealotch/MediaForge/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/Zealotch/MediaForge/blob/main/LICENSE)
-![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)
-![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg)
+<p>
+  <strong>Modern, open-source desktop media downloader and local library manager</strong><br>
+  Powered by <strong>PySide6</strong>, <strong>yt-dlp</strong>, and <strong>FFmpeg</strong> — strictly cookie-free.
+</p>
 
-<br>
+<p>
+  <a href="https://github.com/Zealotch/MediaForge/actions/workflows/ci.yml"><img src="https://github.com/Zealotch/MediaForge/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Zealotch/MediaForge/releases/latest"><img src="https://img.shields.io/github/v/release/Zealotch/MediaForge?label=Release&color=3b82f6" alt="Release"></a>
+  <a href="https://github.com/Zealotch/MediaForge/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB.svg" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg" alt="Platform: Windows x64">
+</p>
 
-### [⬇ Download Latest Windows Portable (.zip)](https://github.com/Zealotch/MediaForge/releases/latest)
-<sub>Self-contained Windows x64 bundle · No Python installation required · Includes yt-dlp & FFmpeg</sub>
+<p>
+  <a href="https://github.com/Zealotch/MediaForge/releases/latest">
+    <img src="https://img.shields.io/badge/Download_Latest_Windows_Portable_(.zip)-3b82f6?style=for-the-badge&logo=windows&logoColor=white" alt="Download Latest Windows Portable (.zip)">
+  </a><br>
+  <sub>Self-contained Windows x64 bundle · No Python required · Includes yt-dlp &amp; FFmpeg</sub>
+</p>
 
 </div>
 
