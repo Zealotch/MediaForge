@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -13,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mediaforge.presentation.theme.icons import render_svg_icon
+from mediaforge.presentation.theme.icons import render_svg_icon, render_svg_pixmap
 from mediaforge.presentation.theme.theme_manager import ThemeManager
 from mediaforge.presentation.theme.tokens import ThemeTokens
 from mediaforge.presentation.widgets.common import StatusPill, repolish
@@ -33,7 +34,7 @@ class SidebarNav(QFrame):
     page_selected = Signal(int)
     collapsed_changed = Signal(bool)
 
-    EXPANDED_WIDTH = 212
+    EXPANDED_WIDTH = 224
     COLLAPSED_WIDTH = 64
 
     def __init__(self, theme_manager: ThemeManager, parent: QWidget | None = None) -> None:
@@ -59,10 +60,14 @@ class SidebarNav(QFrame):
         self._brand_wrap = QWidget(self)
         brand_lay = QHBoxLayout(self._brand_wrap)
         brand_lay.setContentsMargins(4, 0, 0, 0)
-        brand_lay.setSpacing(8)
+        brand_lay.setSpacing(7)
+        self._lbl_app_icon = QLabel(self._brand_wrap)
+        self._lbl_app_icon.setFixedSize(22, 22)
+        self._lbl_app_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._lbl_brand = QLabel("MediaForge", self._brand_wrap)
         self._lbl_brand.setProperty("role", "section")
         self._pill_ver = StatusPill("v2", variant="accent", parent=self._brand_wrap)
+        brand_lay.addWidget(self._lbl_app_icon)
         brand_lay.addWidget(self._lbl_brand)
         brand_lay.addWidget(self._pill_ver)
         brand_lay.addStretch()
@@ -191,6 +196,13 @@ class SidebarNav(QFrame):
         self.set_collapsed(not self._collapsed)
 
     def _apply_theme(self, tokens: ThemeTokens) -> None:
+        win_icon = QApplication.windowIcon()
+        if not win_icon.isNull():
+            self._lbl_app_icon.setPixmap(win_icon.pixmap(QSize(22, 22)))
+        else:
+            self._lbl_app_icon.setPixmap(
+                render_svg_pixmap("download", color=tokens.accent, size=18)
+            )
         self._btn_collapse.setIcon(
             render_svg_icon(
                 "sidebar_toggle",

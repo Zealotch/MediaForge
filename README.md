@@ -1,6 +1,8 @@
 <div align="center">
 
-# MediaForge
+<h1>
+  <img src="docs/assets/app_icon.png" width="44" height="44" align="absmiddle" alt="MediaForge Icon">&nbsp; MediaForge
+</h1>
 
 **Modern, open-source desktop media downloader and local library manager**<br>
 Powered by **PySide6**, **yt-dlp**, and **FFmpeg** — strictly cookie-free.
