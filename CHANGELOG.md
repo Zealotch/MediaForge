@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to MediaForge are documented in this file.
+
+## [2.0.0] - 2026-12-26
+
+### Architecture & Core Engine
+- Complete 4-layer architectural overhaul (`domain`, `infrastructure`, `application`, `presentation`) with AST-enforced import boundaries and strict `mypy` / `ruff` typing.
+- Unified `DownloadWorker` + `YtDlpCommandBuilder` replacing legacy single/batch services with structured JSON progress streaming (`MF_PROGRESS::`, `MF_PP::`, `MF_META::`), `--ignore-config`, and automatic `--js-runtimes` forwarding (`deno`/`node`/`bun`).
+- Concurrent worker pool (`QueueEngine`, 1–4 configurable workers) with true Pause (preserves `.part`), Resume, Cancel (cleans `.part` and orphan thumbnail sidecars), and atomic batch enqueue.
+- SQLite WAL persistence upgraded cleanly to **Schema v4** with full `job_config_json` snapshots, deterministic `queue_position` ordering, startup crash recovery, and WAL-safe `sqlite3.backup()`.
+- Reliability engine with centralized `ErrorClassifier`, jittered `RetryPolicy`, and `CircuitBreaker` countdown synchronization.
+- Built-in SHA256-verified in-app `yt-dlp` updater (`BinaryUpdater` + `DiagnosticsService`) with active-download guard and 24-hour throttled startup check.
+
+### Modern UI / UX
+- Custom PySide6 QSS Design System with Dark & Light themes, synchronized `QPalette`, native Windows DWM titlebar theming, and HiDPI monochrome SVG icon registry.
+- Collapsible sidebar navigation with live Queue badge, centered drop-zone empty state, virtualized 1,000+ item playlist curation with collapsible options summary bar, visual Library grid + Detail Drawer, paginated History, and full-page Settings.
+
+### Packaging & CI
+- Windows portable `--onedir --noconsole` PyInstaller bundle (`dist/MediaForge-Portable-x64/MediaForge.exe`) with embedded Windows PE Version Info, `.portable` marker, and `build.ps1 -Zip`.
+- GitHub Actions CI (`ci.yml`) and automated tagged Release workflow (`release.yml`) with `SHA256SUMS.txt`.
