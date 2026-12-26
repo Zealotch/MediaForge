@@ -31,11 +31,16 @@ $FfmpegDest = Join-Path $TargetDir "ffmpeg.exe"
 $FfprobeDest = Join-Path $TargetDir "ffprobe.exe"
 
 # --- 1. yt-dlp.exe ---
+$DownloadHeaders = @{ "User-Agent" = "MediaForge-Build/2.0" }
+if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) {
+    $DownloadHeaders["Authorization"] = "Bearer $env:GITHUB_TOKEN"
+}
+
 if ($Force -or -not (Test-Path $YtDlpDest)) {
     Write-Host "[fetch_binaries] Downloading latest yt-dlp.exe..."
     $TempYtDlp = "$YtDlpDest.download"
     try {
-        Invoke-WebRequest -Uri $YtDlpUrl -OutFile $TempYtDlp -UseBasicParsing
+        Invoke-WebRequest -Uri $YtDlpUrl -Headers $DownloadHeaders -OutFile $TempYtDlp -UseBasicParsing
         Move-Item -Path $TempYtDlp -Destination $YtDlpDest -Force
     } finally {
         if (Test-Path $TempYtDlp) { Remove-Item $TempYtDlp -Force -ErrorAction SilentlyContinue }
