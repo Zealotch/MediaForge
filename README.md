@@ -2,10 +2,11 @@
 
 Modern, open-source desktop media downloader and local library manager powered by **PySide6**, **yt-dlp**, and **FFmpeg**.
 
-![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/Zealotch/MediaForge/blob/main/LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)
 ![Platform: Windows](https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg)
-![CI Status](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF.svg)
+[![CI](https://github.com/Zealotch/MediaForge/actions/workflows/ci.yml/badge.svg)](https://github.com/Zealotch/MediaForge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Zealotch/MediaForge?label=Release)](https://github.com/Zealotch/MediaForge/releases)
 
 ---
 
@@ -24,9 +25,13 @@ Modern, open-source desktop media downloader and local library manager powered b
 
 ## Screenshots
 
-| Download & Playlist Workspace | Concurrent Queue | Local Library |
-| :---: | :---: | :---: |
-| ![Download View](docs/screenshots/download.png) | ![Queue View](docs/screenshots/queue.png) | ![Library View](docs/screenshots/library.png) |
+**Download & Profile Workspace**
+
+![Download Workspace](docs/screenshots/home_view.png)
+
+| Concurrent Queue | Local Library |
+| :---: | :---: |
+| ![Queue View](docs/screenshots/queue.png) | ![Library View](docs/screenshots/library.png) |
 
 ---
 
@@ -34,14 +39,14 @@ Modern, open-source desktop media downloader and local library manager powered b
 
 ### Option 1: Portable Windows Release (Recommended)
 
-1. Download the latest `MediaForge-v2.0.0-Windows-x64-Portable.zip` from [GitHub Releases](../../releases).
+1. Download the latest `MediaForge-v2.0.0-Windows-x64-Portable.zip` from [GitHub Releases](https://github.com/Zealotch/MediaForge/releases).
 2. Verify the archive checksum against `SHA256SUMS.txt` (optional).
 3. Extract anywhere and launch `MediaForge.exe` — all data, settings, and SQLite history stay self-contained in `./data/` thanks to the `.portable` marker.
 
 ### Option 2: Run from Source (Windows / PowerShell)
 
 ```powershell
-git clone <your-repo-url> MediaForge
+git clone https://github.com/Zealotch/MediaForge.git
 cd MediaForge
 
 python -m venv venv
