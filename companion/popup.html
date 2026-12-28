@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediaForge Companion</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="MediaForge" class="brand-icon" width="24" height="24" />
+        <span class="brand-title">MediaForge</span>
+      </div>
+      <span id="status-pill" class="pill pill-muted">Checking...</span>
+    </header>
+
+    <section class="card">
+      <div class="card-title">Send Current Tab</div>
+      <div id="tab-url" class="tab-url">Detecting active tab...</div>
+      <div class="action-grid">
+        <button id="btn-send-audio" class="btn btn-secondary" type="button" disabled>
+          Audio (M4A)
+        </button>
+        <button id="btn-send-video" class="btn btn-secondary" type="button" disabled>
+          Video (1080p)
+        </button>
+        <button id="btn-send-open" class="btn btn-ghost" type="button" disabled>
+          Open in App
+        </button>
+      </div>
+      <div id="action-feedback" class="feedback" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">Bridge Connection</div>
+      <div class="field">
+        <label for="input-port">Port (127.0.0.1)</label>
+        <input
+          id="input-port"
+          type="number"
+          min="1024"
+          max="65535"
+          value="47821"
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="field">
+        <label for="input-token">API Token</label>
+        <div class="token-row">
+          <input
+            id="input-token"
+            type="password"
+            placeholder="Paste token from MediaForge Settings"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="btn-toggle-token" class="btn btn-icon" type="button" title="Show/Hide Token">
+            Show
+          </button>
+        </div>
+      </div>
+
+      <button id="btn-save-test" class="btn btn-primary full-width" type="button">
+        Save &amp; Test Connection
+      </button>
+      <div id="conn-feedback" class="feedback" hidden></div>
+    </section>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

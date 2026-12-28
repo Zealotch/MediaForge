@@ -3,12 +3,15 @@
     Builds MediaForge v2 portable Windows bundle via PyInstaller (--onedir --noconsole).
 .PARAMETER Zip
     Create a release ZIP archive in dist/ (MediaForge-v<version>-Windows-x64-Portable.zip).
+.PARAMETER Companion
+    Also package the Manifest V3 companion extension into dist/MediaForge-Companion-Extension.zip.
 .PARAMETER Version
     Override release version string for the ZIP filename (defaults to __version__ in src/mediaforge/__init__.py).
 #>
 [CmdletBinding()]
 param(
     [switch]$Zip,
+    [switch]$Companion,
     [string]$Version = ""
 )
 
@@ -93,6 +96,16 @@ if ($Zip) {
     Compress-Archive -Path $DistDir -DestinationPath $ZipPath -CompressionLevel Optimal
 }
 
+$CompanionZipPath = ""
+if ($Companion) {
+    $CompanionScript = Join-Path $Root "scripts\build_companion.ps1"
+    if (-not (Test-Path $CompanionScript)) {
+        throw "Companion build script not found at $CompanionScript"
+    }
+    $CompanionZipPath = Join-Path $DistRoot "MediaForge-Companion-Extension.zip"
+    & $CompanionScript -OutputPath $CompanionZipPath
+}
+
 $ver = (Get-Item $ExePath).VersionInfo
 Write-Host ""
 Write-Host "Build succeeded!" -ForegroundColor Green
@@ -102,4 +115,7 @@ Write-Host "  ProductName     : $($ver.ProductName)"
 Write-Host "  FileVersion     : $($ver.FileVersion)"
 if ($ZipPath) {
     Write-Host "  Archive         : $ZipPath"
+}
+if ($CompanionZipPath) {
+    Write-Host "  Companion       : $CompanionZipPath"
 }
