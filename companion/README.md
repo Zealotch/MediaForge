@@ -1,25 +1,25 @@
-# MediaForge Companion (Browser Extension)
+# MediaForge Browser Extension
 
-Send links, thumbnails, or the current tab directly from Chrome, Edge, Brave, or Firefox into **MediaForge** over an authenticated `127.0.0.1` loopback bridge — zero browser cookies accessed, zero cloud relays.
+Right-click any video, audio, or link in Chrome, Edge, Brave, or Firefox to download it straight into **MediaForge** — private, local-only, and zero browser cookies accessed.
 
-## Prerequisites
+## Before You Start
 1. Open **MediaForge** → **Settings → Browser Companion**.
-2. Enable **Local Browser Bridge**, click **Save Companion Settings**, and click **Copy Token**.
+2. Turn on **Local Browser Bridge**, click **Save Companion Settings**, and click **Copy Token**.
 
 ---
 
 ## Install in Chrome / Edge / Brave
-1. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`) and enable **Developer mode**.
+1. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`) and turn on **Developer mode**.
 2. Click **Load unpacked** and select this `companion/` folder (or extract `MediaForge-Companion-Extension.zip` and select the extracted folder).
-3. Click the **MediaForge Companion** toolbar icon, paste your **API Token**, and click **Save & Test Connection**.
+3. Click the **MediaForge** toolbar icon, paste your **Pairing Key**, and click **Save & Test Connection**.
 
 ## Install in Firefox
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on...** and select `companion/manifest.json` (or load a signed `.xpi` built from `MediaForge-Companion-Extension.zip`).
-3. Click the **MediaForge Companion** toolbar icon, paste your **API Token**, and click **Save & Test Connection**.
+1. Build the Firefox package with `.\scripts\build_companion.ps1 -Target firefox` (creates `dist/MediaForge-Companion-Firefox.zip` using `manifest.firefox.json`).
+2. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select the generated ZIP (or its extracted `manifest.json`).
+3. Click the **MediaForge** toolbar icon, paste your **Pairing Key**, and click **Save & Test Connection**.
 
 ---
 
 ## Usage
-- **Right-click any link, video thumbnail, or page** → **MediaForge** → choose **Download Audio (Music M4A)**, **Download Audio (Music Opus)**, **Download Video (1080p)**, a synced custom profile, or **Open in MediaForge...**.
-- **Click the toolbar icon** to check live bridge status or send the current tab with one click.
+- **Right-click any link, thumbnail, or page** → **MediaForge** → choose **Download Audio (M4A)**, **Download Audio (Opus)**, **Download Video (1080p)**, a synced custom profile, or **Open in MediaForge**.
+- **Click the toolbar icon** to check connection status or send the current tab with one click.

@@ -1,11 +1,15 @@
 <#
 .SYNOPSIS
-    Packages the MediaForge Companion Manifest V3 browser extension into a ZIP archive.
+    Packages the MediaForge Manifest V3 browser extension into a clean ZIP archive.
+.PARAMETER Target
+    Browser target: "chromium" (default, zero Chrome warnings), "firefox" (uses manifest.firefox.json), or "all".
 .PARAMETER OutputPath
-    Destination path for the ZIP archive (defaults to dist/MediaForge-Companion-Extension.zip).
+    Optional custom output path (valid when Target is "chromium" or "firefox").
 #>
 [CmdletBinding()]
 param(
+    [ValidateSet("chromium", "firefox", "all")]
+    [string]$Target = "chromium",
     [string]$OutputPath = ""
 )
 
@@ -14,32 +18,63 @@ $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
 $CompanionDir = Join-Path $Root "companion"
-$ManifestPath = Join-Path $CompanionDir "manifest.json"
+$DistRoot = Join-Path $Root "dist"
+New-Item -ItemType Directory -Path $DistRoot -Force | Out-Null
 
-if (-not (Test-Path $ManifestPath)) {
-    throw "Companion manifest not found at $ManifestPath"
-}
+function Build-Package {
+    param(
+        [string]$BrowserTarget,
+        [string]$DestinationZip
+    )
 
-if ([string]::IsNullOrWhiteSpace($OutputPath)) {
-    $DistRoot = Join-Path $Root "dist"
-    New-Item -ItemType Directory -Path $DistRoot -Force | Out-Null
-    $OutputPath = Join-Path $DistRoot "MediaForge-Companion-Extension.zip"
-}
-else {
-    $ParentDir = Split-Path -Parent $OutputPath
+    $ManifestSource = if ($BrowserTarget -eq "firefox") {
+        Join-Path $CompanionDir "manifest.firefox.json"
+    }
+    else {
+        Join-Path $CompanionDir "manifest.json"
+    }
+
+    if (-not (Test-Path $ManifestSource)) {
+        throw "Manifest not found at $ManifestSource"
+    }
+
+    $ParentDir = Split-Path -Parent $DestinationZip
     if ($ParentDir -and -not (Test-Path $ParentDir)) {
         New-Item -ItemType Directory -Path $ParentDir -Force | Out-Null
     }
+    if (Test-Path $DestinationZip) {
+        Remove-Item -LiteralPath $DestinationZip -Force
+    }
+
+    $StageDir = Join-Path ([System.IO.Path]::GetTempPath()) ("mf_companion_" + $BrowserTarget + "_" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
+    try {
+        foreach ($item in Get-ChildItem -LiteralPath $CompanionDir -Exclude "README.md", "manifest.json", "manifest.firefox.json") {
+            Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $StageDir $item.Name) -Recurse -Force
+        }
+        Copy-Item -LiteralPath $ManifestSource -Destination (Join-Path $StageDir "manifest.json") -Force
+
+        Write-Host "==> Packaging MediaForge Companion ($BrowserTarget)..." -ForegroundColor Cyan
+        $StageItems = Get-ChildItem -LiteralPath $StageDir
+        Compress-Archive -Path $StageItems.FullName -DestinationPath $DestinationZip -CompressionLevel Optimal
+        Write-Host "Companion extension packaged: $DestinationZip" -ForegroundColor Green
+    }
+    finally {
+        if (Test-Path $StageDir) {
+            Remove-Item -LiteralPath $StageDir -Recurse -Force
+        }
+    }
 }
 
-if (Test-Path $OutputPath) {
-    Remove-Item -LiteralPath $OutputPath -Force
+if ($Target -eq "all") {
+    Build-Package -BrowserTarget "chromium" -DestinationZip (Join-Path $DistRoot "MediaForge-Companion-Extension.zip")
+    Build-Package -BrowserTarget "firefox" -DestinationZip (Join-Path $DistRoot "MediaForge-Companion-Firefox.zip")
 }
-
-Write-Host "==> Packaging MediaForge Companion from $CompanionDir..." -ForegroundColor Cyan
-
-# Package contents with manifest.json at archive root (required for Chrome/Firefox packaging)
-$Items = Get-ChildItem -LiteralPath $CompanionDir -Exclude "README.md"
-Compress-Archive -Path $Items.FullName -DestinationPath $OutputPath -CompressionLevel Optimal
-
-Write-Host "Companion extension packaged: $OutputPath" -ForegroundColor Green
+elseif ($Target -eq "firefox") {
+    $Dest = if ([string]::IsNullOrWhiteSpace($OutputPath)) { Join-Path $DistRoot "MediaForge-Companion-Firefox.zip" } else { $OutputPath }
+    Build-Package -BrowserTarget "firefox" -DestinationZip $Dest
+}
+else {
+    $Dest = if ([string]::IsNullOrWhiteSpace($OutputPath)) { Join-Path $DistRoot "MediaForge-Companion-Extension.zip" } else { $OutputPath }
+    Build-Package -BrowserTarget "chromium" -DestinationZip $Dest
+}

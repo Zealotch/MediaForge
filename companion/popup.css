@@ -142,6 +142,11 @@ body {
   color: var(--text-secondary);
 }
 
+.field-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 input[type="number"],
 input[type="password"],
 input[type="text"] {

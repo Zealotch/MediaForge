@@ -67,12 +67,12 @@ async function testConnection(configOverride = null, showResultMessage = false) 
 
   if (resp && resp.ok && resp.data) {
     const version = resp.data.version ? `v${resp.data.version}` : "Ready";
-    setPill(`Connected · MediaForge ${version}`, "success");
+    setPill(`Connected · ${version}`, "success");
     if (showResultMessage) {
       const count = Array.isArray(resp.data.profiles) ? resp.data.profiles.length : 0;
       setFeedback(
         connFeedback,
-        `Connected (${version}, ${count} profile${count === 1 ? "" : "s"} synced).`,
+        `Connected to MediaForge ${version} (${count} profile${count === 1 ? "" : "s"} synced).`,
         true
       );
     } else {
@@ -85,7 +85,7 @@ async function testConnection(configOverride = null, showResultMessage = false) 
   if (showResultMessage || (resp && resp.status === 401)) {
     setFeedback(
       connFeedback,
-      (resp && resp.message) || "Could not reach MediaForge on 127.0.0.1.",
+      (resp && resp.message) || "Couldn't reach MediaForge. Make sure the app is open.",
       false
     );
   }
@@ -94,7 +94,7 @@ async function testConnection(configOverride = null, showResultMessage = false) 
 
 async function sendCurrentTab(action, options = {}) {
   if (!isHttpUrl(currentTabUrl)) {
-    setFeedback(actionFeedback, "Active tab is not an HTTP/HTTPS page.", false);
+    setFeedback(actionFeedback, "This page doesn't have a downloadable web link.", false);
     return;
   }
 
@@ -112,7 +112,7 @@ async function sendCurrentTab(action, options = {}) {
     } else {
       setFeedback(
         actionFeedback,
-        (resp && resp.message) || "Failed to send URL to MediaForge.",
+        (resp && resp.message) || "Couldn't send link to MediaForge.",
         false
       );
     }
@@ -136,21 +136,21 @@ async function init() {
       setQuickButtonsEnabled(true);
     } else {
       currentTabUrl = "";
-      tabUrlEl.textContent = "No downloadable HTTP/HTTPS page in this tab.";
+      tabUrlEl.textContent = "Open any video or music page to send it here.";
       setQuickButtonsEnabled(false);
     }
   } catch {
-    tabUrlEl.textContent = "Unable to read active tab URL.";
+    tabUrlEl.textContent = "Unable to read the current tab.";
     setQuickButtonsEnabled(false);
   }
 
   if (inputToken.value.trim()) {
     await testConnection(null, false);
   } else {
-    setPill("Disconnected", "danger");
+    setPill("Not Paired", "danger");
     setFeedback(
       connFeedback,
-      "Paste your API Token from MediaForge Settings -> Browser Companion.",
+      "Paste your Pairing Key from MediaForge → Settings → Browser Companion.",
       false
     );
   }

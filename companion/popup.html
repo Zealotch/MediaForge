@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MediaForge Companion</title>
+  <title>MediaForge</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -27,16 +27,16 @@
           Video (1080p)
         </button>
         <button id="btn-send-open" class="btn btn-ghost" type="button" disabled>
-          Open in App
+          Open in MediaForge
         </button>
       </div>
       <div id="action-feedback" class="feedback" hidden></div>
     </section>
 
     <section class="card">
-      <div class="card-title">Bridge Connection</div>
+      <div class="card-title">Local Connection</div>
       <div class="field">
-        <label for="input-port">Port (127.0.0.1)</label>
+        <label for="input-port">Port</label>
         <input
           id="input-port"
           type="number"
@@ -48,19 +48,20 @@
       </div>
 
       <div class="field">
-        <label for="input-token">API Token</label>
+        <label for="input-token">Pairing Key</label>
         <div class="token-row">
           <input
             id="input-token"
             type="password"
-            placeholder="Paste token from MediaForge Settings"
+            placeholder="Paste key from MediaForge Settings"
             autocomplete="off"
             spellcheck="false"
           />
-          <button id="btn-toggle-token" class="btn btn-icon" type="button" title="Show/Hide Token">
+          <button id="btn-toggle-token" class="btn btn-icon" type="button" title="Show or hide key">
             Show
           </button>
         </div>
+        <span class="field-hint">Copy from MediaForge → Settings → Browser Companion</span>
       </div>
 
       <button id="btn-save-test" class="btn btn-primary full-width" type="button">

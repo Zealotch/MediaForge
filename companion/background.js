@@ -8,13 +8,13 @@ const MENU_CONTEXTS = ["page", "link", "video", "audio"];
 const BUILTIN_MENU_PROFILES = [
   {
     id: "mf_audio_m4a",
-    title: "Download Audio (Music M4A)",
+    title: "Download Audio (M4A)",
     profile_name: "Music M4A",
     media_type: "audio",
   },
   {
     id: "mf_audio_opus",
-    title: "Download Audio (Music Opus)",
+    title: "Download Audio (Opus)",
     profile_name: "Music Opus",
     media_type: "audio",
   },
@@ -111,7 +111,7 @@ async function rebuildContextMenus(syncedProfiles = []) {
   await createMenuItem({
     id: "mf_open",
     parentId: "mf_root",
-    title: "Open in MediaForge...",
+    title: "Open in MediaForge",
     contexts: MENU_CONTEXTS,
   });
 }
@@ -157,7 +157,7 @@ async function callBridge(method, path, body = null, overrideConfig = null) {
       status: 401,
       error: "missing_token",
       message:
-        "Invalid API Token — copy your token from MediaForge Settings -> Browser Companion.",
+        "Pairing key missing — copy it from MediaForge → Settings → Browser Companion.",
     };
   }
 
@@ -186,7 +186,7 @@ async function callBridge(method, path, body = null, overrideConfig = null) {
         status: 401,
         error: "unauthorized",
         message:
-          "Invalid API Token — copy your token from MediaForge Settings -> Browser Companion.",
+          "Pairing key didn't match — copy it from MediaForge → Settings → Browser Companion.",
       };
     }
 
@@ -196,7 +196,7 @@ async function callBridge(method, path, body = null, overrideConfig = null) {
         ok: false,
         status: resp.status,
         error: detail,
-        message: `MediaForge rejected the request (${detail}).`,
+        message: `MediaForge couldn't handle that link (${detail}).`,
       };
     }
 
@@ -207,7 +207,7 @@ async function callBridge(method, path, body = null, overrideConfig = null) {
       status: 0,
       error: "connection_refused",
       message:
-        "MediaForge is not running — open MediaForge and enable Browser Companion in Settings.",
+        "MediaForge isn't running — open MediaForge and turn on Browser Companion in Settings.",
     };
   }
 }
@@ -224,8 +224,8 @@ async function syncHealthAndProfiles(overrideConfig = null) {
 async function handleBridgeAction(action, url, options = {}) {
   if (!isHttpUrl(url)) {
     await flashBadge("ERR", "#ef4444");
-    const msg = "Only HTTP/HTTPS URLs can be sent to MediaForge.";
-    await showNotification("MediaForge Companion", msg);
+    const msg = "Only web links (http/https) can be sent to MediaForge.";
+    await showNotification("MediaForge", msg);
     return { ok: false, message: msg };
   }
 
@@ -247,17 +247,17 @@ async function handleBridgeAction(action, url, options = {}) {
     const label =
       action === "open"
         ? "Opened in MediaForge"
-        : `Queued (${options.profile_name || "Default"})`;
-    await showNotification("MediaForge Companion", `${label}: ${cleanUrl}`, true);
+        : `Added to queue (${options.profile_name || "Default"})`;
+    await showNotification("MediaForge", `${label}: ${cleanUrl}`, true);
     return { ok: true, message: label, data: result.data };
   }
 
   if (result.status === 401) {
-    await flashBadge("AUTH", "#f59e0b", 3000);
+    await flashBadge("KEY", "#f59e0b", 3000);
   } else {
     await flashBadge("ERR", "#ef4444", 3000);
   }
-  await showNotification("MediaForge Companion", result.message);
+  await showNotification("MediaForge", result.message);
   return { ok: false, status: result.status, message: result.message };
 }
 
