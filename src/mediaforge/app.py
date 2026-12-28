@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication
 from mediaforge import __version__
 from mediaforge.application import (
     AnalyzerService,
+    BridgeService,
     DiagnosticsService,
     DuplicateService,
     LibraryService,
@@ -23,7 +24,7 @@ from mediaforge.application import (
 from mediaforge.infrastructure.engine import BinaryResolver, ThumbnailFetcher, YtDlpAnalyzer
 from mediaforge.infrastructure.logging import setup_logging
 from mediaforge.infrastructure.persistence import DatabaseManager, DownloadRepository
-from mediaforge.infrastructure.platform import PlatformOps
+from mediaforge.infrastructure.platform import PlatformOps, SingleInstanceGuard
 from mediaforge.infrastructure.storage import AppPaths, CacheStore, ProfileStore, SettingsStore
 from mediaforge.presentation.shell import MainWindow
 from mediaforge.presentation.theme import ThemeManager
@@ -42,6 +43,7 @@ class ApplicationContext:
     analyzer_service: AnalyzerService
     library_service: LibraryService
     diagnostics_service: DiagnosticsService
+    bridge_service: BridgeService
     theme_manager: ThemeManager
     window: MainWindow
 
@@ -130,6 +132,15 @@ def build_application_context(
         cache_store=cache_store,
         active_workers_check=queue_engine.has_active_workers,
     )
+    bridge_service = BridgeService(
+        settings_store=settings_store,
+        profile_store=profile_store,
+        settings_service=settings_service,
+        queue_engine=queue_engine,
+        analyzer_adapter=analyzer_adapter,
+        binary_resolver=binary_resolver,
+        app_version=__version__,
+    )
 
     # Presentation
     theme_manager = ThemeManager(settings_service.get_theme_name())
@@ -142,6 +153,7 @@ def build_application_context(
         diagnostics_service=diagnostics_service,
         settings_service=settings_service,
         theme_manager=theme_manager,
+        bridge_service=bridge_service,
     )
 
     return ApplicationContext(
@@ -152,6 +164,7 @@ def build_application_context(
         analyzer_service=analyzer_service,
         library_service=library_service,
         diagnostics_service=diagnostics_service,
+        bridge_service=bridge_service,
         theme_manager=theme_manager,
         window=window,
     )
@@ -168,6 +181,15 @@ def main() -> int:
     app.setApplicationName("MediaForge")
     app.setApplicationVersion(__version__)
 
+    guard = SingleInstanceGuard("MediaForge_v2_Instance")
+    cli_url = next(
+        (arg.strip() for arg in sys.argv[1:] if arg.strip().startswith(("http://", "https://"))),
+        "",
+    )
+    if not guard.try_acquire(cli_url or "FOCUS"):
+        logger.info("Secondary instance detected; forwarded payload and exiting.")
+        return 0
+
     paths = AppPaths.resolve()
     icon_path = _resolve_icon_path(paths.app_dir)
     if icon_path is not None:
@@ -179,9 +201,16 @@ def main() -> int:
         enable_console_log=not getattr(sys, "frozen", False),
         install_excepthook=True,
     )
+    guard.message_received.connect(
+        lambda msg: ctx.window.bring_to_front(
+            msg if msg.startswith(("http://", "https://")) else ""
+        )
+    )
+    app.aboutToQuit.connect(guard.release)
     app.aboutToQuit.connect(ctx.shutdown)
 
     ctx.restore_on_startup()
+    ctx.bridge_service.start_if_enabled()
     ctx.window.show()
     ctx.window.schedule_startup_diagnostics()
 

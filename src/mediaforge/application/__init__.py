@@ -1,6 +1,7 @@
 """Application layer public exports."""
 
 from mediaforge.application.analyzer_service import AnalyzerService
+from mediaforge.application.bridge_service import BridgeService
 from mediaforge.application.diagnostics_service import (
     DiagnosticsReport,
     DiagnosticsService,
@@ -15,6 +16,7 @@ from mediaforge.application.settings_service import SettingsService
 
 __all__ = [
     "AnalyzerService",
+    "BridgeService",
     "DiagnosticsReport",
     "DiagnosticsService",
     "DuplicateService",

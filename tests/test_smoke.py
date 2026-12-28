@@ -41,6 +41,7 @@ def test_skeleton_packages_importable() -> None:
         "mediaforge.infrastructure.persistence",
         "mediaforge.infrastructure.process",
         "mediaforge.infrastructure.engine",
+        "mediaforge.infrastructure.bridge",
         "mediaforge.infrastructure.storage",
         "mediaforge.infrastructure.logging",
         "mediaforge.application",
@@ -99,6 +100,7 @@ def test_presentation_layer_import_boundaries() -> None:
     forbidden_prefixes = (
         "sqlite3",
         "subprocess",
+        "http.server",
         "mediaforge.infrastructure",
     )
     imports = _collect_imports(SRC_ROOT / "presentation")

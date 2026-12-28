@@ -27,6 +27,7 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
         "check_ytdlp_updates_on_startup": True,
         "existing_file_behavior": "Skip",
         "prepend_playlist_index": True,
+        "minimize_to_tray": False,
     },
     "storage": {
         "mode": "Single Folder",
@@ -65,6 +66,11 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
     },
     "interface": {
         "theme": "dark",
+    },
+    "bridge": {
+        "enabled": False,
+        "port": 47821,
+        "token": "",
     },
 }
 
@@ -163,6 +169,17 @@ class SettingsStore:
         theme = str(interface.get("theme", "dark")).strip().lower()
         if theme not in ("dark", "light", "system"):
             interface["theme"] = "dark"
+            changed = True
+
+        # Clamp bridge port to valid unprivileged range [1024, 65535]
+        bridge = data.setdefault("bridge", {})
+        try:
+            port = int(bridge.get("port", 47821))
+        except (TypeError, ValueError):
+            port = 47821
+        port = max(1024, min(65535, port))
+        if bridge.get("port") != port:
+            bridge["port"] = port
             changed = True
 
         return changed

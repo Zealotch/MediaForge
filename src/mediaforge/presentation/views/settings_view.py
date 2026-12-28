@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from mediaforge import __version__
+from mediaforge.application.bridge_service import BridgeService
 from mediaforge.application.diagnostics_service import (
     DiagnosticsReport,
     DiagnosticsService,
@@ -47,6 +48,7 @@ _SECTIONS = (
     "Storage & Naming",
     "Profiles",
     "Reliability",
+    "Browser Companion",
     "Dependencies & Diagnostics",
     "Logs",
     "About",
@@ -63,12 +65,14 @@ class SettingsView(QWidget):
         settings_service: SettingsService,
         diagnostics_service: DiagnosticsService,
         theme_manager: ThemeManager,
+        bridge_service: BridgeService | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._settings = settings_service
         self._diagnostics = diagnostics_service
         self._theme = theme_manager
+        self._bridge = bridge_service
         self._loading = False
         self._latest_update_check: UpdateCheckResult | None = None
 
@@ -108,6 +112,7 @@ class SettingsView(QWidget):
         self.stack.addWidget(self._wrap_scroll(self._build_storage_page()))
         self.stack.addWidget(self._wrap_scroll(self._build_profiles_page()))
         self.stack.addWidget(self._wrap_scroll(self._build_reliability_page()))
+        self.stack.addWidget(self._wrap_scroll(self._build_bridge_page()))
         self.stack.addWidget(self._wrap_scroll(self._build_diagnostics_page()))
         self.stack.addWidget(self._build_logs_page())
         self.stack.addWidget(self._wrap_scroll(self._build_about_page()))
@@ -469,6 +474,85 @@ class SettingsView(QWidget):
         lay.addWidget(self.txt_logs, stretch=1)
         return page
 
+    # --- Page 5: Browser Companion ---
+    def _build_bridge_page(self) -> QWidget:
+        page = QWidget(self)
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 8, 0)
+        lay.setSpacing(14)
+
+        card, c_lay = self._make_card("Browser Companion & System Tray")
+
+        status_row = QHBoxLayout()
+        status_row.setSpacing(8)
+        status_lbl = QLabel("Bridge Status:", card)
+        status_lbl.setProperty("role", "subtitle")
+        self.pill_bridge_status = StatusPill("Stopped", variant="muted", parent=card)
+        status_row.addWidget(status_lbl)
+        status_row.addWidget(self.pill_bridge_status)
+        status_row.addStretch()
+        c_lay.addLayout(status_row)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.chk_bridge_enabled = QCheckBox(
+            "Enable Local Browser Bridge (127.0.0.1 loopback only)", card
+        )
+        self.chk_bridge_enabled.toggled.connect(self._on_bridge_enabled_toggled)
+        form.addRow("", self.chk_bridge_enabled)
+
+        self.chk_minimize_to_tray = QCheckBox(
+            "Minimize to System Tray when closing the window", card
+        )
+        form.addRow("", self.chk_minimize_to_tray)
+
+        self.spin_bridge_port = QSpinBox(card)
+        self.spin_bridge_port.setRange(1024, 65535)
+        self.spin_bridge_port.setValue(47821)
+        form.addRow("Bridge Port:", self.spin_bridge_port)
+
+        token_row = QHBoxLayout()
+        token_row.setSpacing(6)
+        self.txt_bridge_token = QLineEdit(card)
+        self.txt_bridge_token.setReadOnly(True)
+        self.txt_bridge_token.setEchoMode(QLineEdit.EchoMode.Password)
+        self.btn_toggle_token = QPushButton("Show", card)
+        self.btn_toggle_token.setProperty("variant", "secondary")
+        self.btn_toggle_token.setCheckable(True)
+        self.btn_toggle_token.toggled.connect(self._on_toggle_token_visibility)
+        self.btn_copy_token = QPushButton("Copy Token", card)
+        self.btn_copy_token.setProperty("variant", "secondary")
+        self.btn_copy_token.clicked.connect(self._copy_bridge_token)
+        self.btn_regen_token = QPushButton("Regenerate", card)
+        self.btn_regen_token.setProperty("variant", "subtle_danger")
+        self.btn_regen_token.clicked.connect(self._regenerate_bridge_token)
+        token_row.addWidget(self.txt_bridge_token, stretch=1)
+        token_row.addWidget(self.btn_toggle_token)
+        token_row.addWidget(self.btn_copy_token)
+        token_row.addWidget(self.btn_regen_token)
+        form.addRow("API Token:", token_row)
+
+        c_lay.addLayout(form)
+
+        note = QLabel(
+            "Authenticate the MediaForge browser extension with this token. "
+            "Only loopback requests with a valid extension origin and token are accepted.",
+            card,
+        )
+        note.setWordWrap(True)
+        note.setProperty("role", "muted")
+        c_lay.addWidget(note)
+
+        self.btn_save_bridge = QPushButton("Save Companion Settings", card)
+        self.btn_save_bridge.setProperty("variant", "primary")
+        self.btn_save_bridge.clicked.connect(self._save_bridge)
+        c_lay.addLayout(self._right_aligned_footer(self.btn_save_bridge))
+
+        lay.addWidget(card)
+        lay.addStretch()
+        return page
+
     # --- Page 7: About ---
     def _build_about_page(self) -> QWidget:
         page = QWidget(self)
@@ -509,11 +593,13 @@ class SettingsView(QWidget):
         self._diagnostics.cache_cleared.connect(
             lambda n: self.toast_requested.emit(f"Cleared {n} cached thumbnail(s).", "info")
         )
+        if self._bridge is not None:
+            self._bridge.status_changed.connect(self._on_bridge_status_changed)
 
     def _on_section_changed(self, row: int) -> None:
         if 0 <= row < self.stack.count():
             self.stack.setCurrentIndex(row)
-            if row == 5:
+            if row == 6:
                 self.refresh_logs()
 
     def load_from_settings(self) -> None:
@@ -579,9 +665,70 @@ class SettingsView(QWidget):
         self.txt_ytdlp.setText(str(self._settings.get_setting("paths", "ytdlp", "") or ""))
         self.txt_ffmpeg.setText(str(self._settings.get_setting("paths", "ffmpeg", "") or ""))
 
+        self.chk_bridge_enabled.setChecked(
+            bool(self._settings.get_setting("bridge", "enabled", False))
+        )
+        self.chk_minimize_to_tray.setChecked(
+            bool(self._settings.get_setting("general", "minimize_to_tray", False))
+        )
+        self.spin_bridge_port.setValue(
+            int(self._settings.get_setting("bridge", "port", 47821))
+        )
+        self.txt_bridge_token.setText(
+            str(self._settings.get_setting("bridge", "token", "") or "")
+        )
+        if self._bridge is not None:
+            self._on_bridge_status_changed(self._bridge.is_running, self._bridge.port)
+
         self.refresh_profiles()
         self._update_storage_preview()
         self._loading = False
+
+    def _on_bridge_enabled_toggled(self, checked: bool) -> None:
+        if not self._loading and checked and not self.chk_minimize_to_tray.isChecked():
+            self.chk_minimize_to_tray.setChecked(True)
+
+    def _on_bridge_status_changed(self, running: bool, port: int) -> None:
+        if running:
+            self.pill_bridge_status.set_status(f"Running on 127.0.0.1:{port}", variant="success")
+        else:
+            self.pill_bridge_status.set_status("Stopped", variant="muted")
+
+    def _on_toggle_token_visibility(self, visible: bool) -> None:
+        mode = QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
+        self.txt_bridge_token.setEchoMode(mode)
+        self.btn_toggle_token.setText("Hide" if visible else "Show")
+
+    def _copy_bridge_token(self) -> None:
+        token = self.txt_bridge_token.text().strip()
+        if not token:
+            self.toast_requested.emit("Enable the bridge first to generate a token.", "warning")
+            return
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(token)
+        self.toast_requested.emit("API token copied to clipboard.", "info")
+
+    def _regenerate_bridge_token(self) -> None:
+        if self._bridge is None:
+            return
+        token = self._bridge.regenerate_token()
+        self.txt_bridge_token.setText(token)
+        self.toast_requested.emit("Generated a new API token.", "info")
+
+    def _save_bridge(self) -> None:
+        self._settings.set_setting(
+            "general", "minimize_to_tray", self.chk_minimize_to_tray.isChecked()
+        )
+        enabled = self.chk_bridge_enabled.isChecked()
+        port = self.spin_bridge_port.value()
+        if self._bridge is None:
+            self._settings.update_settings("bridge", {"enabled": enabled, "port": port})
+            self.toast_requested.emit("Companion settings saved.", "success")
+            return
+        ok, message = self._bridge.apply_settings(enabled, port)
+        self.txt_bridge_token.setText(self._bridge.get_token())
+        self.toast_requested.emit(message, "success" if ok else "warning")
 
     def _on_theme_changed(self, _idx: int) -> None:
         if self._loading:
