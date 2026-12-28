@@ -16,6 +16,7 @@ const inputToken = document.getElementById("input-token");
 const btnToggleToken = document.getElementById("btn-toggle-token");
 const btnSaveTest = document.getElementById("btn-save-test");
 const connFeedback = document.getElementById("conn-feedback");
+const toggleFloating = document.getElementById("toggle-floating");
 
 let currentTabUrl = "";
 
@@ -122,9 +123,14 @@ async function sendCurrentTab(action, options = {}) {
 }
 
 async function init() {
-  const stored = await api.storage.local.get({ port: DEFAULT_PORT, token: "" });
+  const stored = await api.storage.local.get({
+    port: DEFAULT_PORT,
+    token: "",
+    showFloatingButton: true,
+  });
   inputPort.value = String(stored.port || DEFAULT_PORT);
   inputToken.value = typeof stored.token === "string" ? stored.token : "";
+  toggleFloating.checked = stored.showFloatingButton !== false;
 
   try {
     const tabs = await api.tabs.query({ active: true, currentWindow: true });
@@ -182,5 +188,9 @@ btnVideo.addEventListener("click", () =>
 );
 
 btnOpen.addEventListener("click", () => sendCurrentTab("open"));
+
+toggleFloating.addEventListener("change", async () => {
+  await api.storage.local.set({ showFloatingButton: toggleFloating.checked });
+});
 
 init();

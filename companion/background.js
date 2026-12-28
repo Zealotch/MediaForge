@@ -146,7 +146,29 @@ async function showNotification(title, message, silent = false) {
 }
 
 function isHttpUrl(url) {
-  return typeof url === "string" && /^https?:\/\//i.test(url.trim());
+  if (typeof url !== "string") {
+    return false;
+  }
+  const trimmed = url.trim();
+  if (/^(blob|data|javascript):/i.test(trimmed)) {
+    return false;
+  }
+  return /^https?:\/\//i.test(trimmed);
+}
+
+function resolveContextUrl(info, tab) {
+  const candidates = [
+    info && info.linkUrl,
+    info && info.srcUrl,
+    info && info.pageUrl,
+    tab && tab.url,
+  ];
+  for (const candidate of candidates) {
+    if (isHttpUrl(candidate)) {
+      return candidate.trim();
+    }
+  }
+  return "";
 }
 
 async function callBridge(method, path, body = null, overrideConfig = null) {
@@ -249,7 +271,7 @@ async function handleBridgeAction(action, url, options = {}) {
         ? "Opened in MediaForge"
         : `Added to queue (${options.profile_name || "Default"})`;
     await showNotification("MediaForge", `${label}: ${cleanUrl}`, true);
-    return { ok: true, message: label, data: result.data };
+    return { ok: true, status: result.status, message: label, data: result.data };
   }
 
   if (result.status === 401) {
@@ -258,7 +280,12 @@ async function handleBridgeAction(action, url, options = {}) {
     await flashBadge("ERR", "#ef4444", 3000);
   }
   await showNotification("MediaForge", result.message);
-  return { ok: false, status: result.status, message: result.message };
+  return {
+    ok: false,
+    status: result.status,
+    error: result.error,
+    message: result.message,
+  };
 }
 
 api.runtime.onInstalled.addListener(async () => {
@@ -278,8 +305,7 @@ api.runtime.onStartup.addListener(async () => {
 });
 
 api.contextMenus.onClicked.addListener(async (info, tab) => {
-  const targetUrl =
-    info.linkUrl || info.srcUrl || info.pageUrl || (tab && tab.url) || "";
+  const targetUrl = resolveContextUrl(info, tab);
 
   if (info.menuItemId === "mf_open") {
     await handleBridgeAction("open", targetUrl);
@@ -321,6 +347,33 @@ api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "BRIDGE_ACTION") {
     handleBridgeAction(message.action, message.url, message.options || {}).then(sendResponse);
     return true;
+  }
+
+  if (message.type === "MEDIAFORGE_ACTION") {
+    const action = message.action;
+    const url = message.url;
+    if (action === "audio") {
+      handleBridgeAction("enqueue", url, {
+        profile_name: "Music M4A",
+        media_type: "audio",
+        auto_start: true,
+      }).then(sendResponse);
+      return true;
+    }
+    if (action === "video") {
+      handleBridgeAction("enqueue", url, {
+        profile_name: "Video 1080p",
+        media_type: "video",
+        auto_start: true,
+      }).then(sendResponse);
+      return true;
+    }
+    if (action === "open") {
+      handleBridgeAction("open", url).then(sendResponse);
+      return true;
+    }
+    sendResponse({ ok: false, message: "Unsupported action." });
+    return false;
   }
 
   return false;

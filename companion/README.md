@@ -21,5 +21,6 @@ Right-click any video, audio, or link in Chrome, Edge, Brave, or Firefox to down
 ---
 
 ## Usage
+- **Hover any HTML5 video** to reveal the compact **MediaForge** floating pill (`Audio`, `Video`, `Open`) — toggle it anytime from the extension popup.
 - **Right-click any link, thumbnail, or page** → **MediaForge** → choose **Download Audio (M4A)**, **Download Audio (Opus)**, **Download Video (1080p)**, a synced custom profile, or **Open in MediaForge**.
 - **Click the toolbar icon** to check connection status or send the current tab with one click.
