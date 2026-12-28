@@ -8,10 +8,36 @@
 
   const api = typeof browser !== "undefined" ? browser : chrome;
 
-  const MIN_VIDEO_WIDTH = 240;
-  const MIN_VIDEO_HEIGHT = 140;
-  const HIDE_DELAY_MS = 300;
+  const MIN_VIDEO_WIDTH = 420;
+  const MIN_VIDEO_HEIGHT = 240;
+  const MIN_VISIBLE_RATIO = 0.4;
+  const HIDE_DELAY_MS = 250;
   const STATUS_DURATION_MS = 2000;
+
+  const YOUTUBE_BLOCKED_ANCESTORS = [
+    "ytd-video-preview",
+    "#inline-preview-player",
+    ".ytp-inline-preview-mode",
+    "ytd-shorts",
+    "reel-video-renderer",
+    "ytd-miniplayer",
+    ".ytp-miniplayer-ui",
+  ].join(", ");
+
+  const SHORT_FORM_HOSTS = new Set([
+    "tiktok.com",
+    "www.tiktok.com",
+    "m.tiktok.com",
+    "instagram.com",
+    "www.instagram.com",
+    "x.com",
+    "twitter.com",
+    "mobile.twitter.com",
+    "facebook.com",
+    "www.facebook.com",
+    "reddit.com",
+    "www.reddit.com",
+  ]);
 
   let enabled = true;
   let hostEl = null;
@@ -26,6 +52,7 @@
   let statusTimer = null;
   let rafScheduled = false;
   let lastPointer = { x: -1, y: -1 };
+  let lastHref = window.location.href;
   let videoCache = [];
 
   function isHttpPage() {
@@ -36,8 +63,102 @@
     return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   }
 
+  function isYouTubeHost() {
+    const h = window.location.hostname.toLowerCase();
+    return h === "youtube.com" || h === "www.youtube.com" || h === "m.youtube.com";
+  }
+
+  function isAllowedYouTubePage() {
+    const path = window.location.pathname || "";
+    if (path.startsWith("/shorts")) {
+      return false;
+    }
+    return path === "/watch" || path.startsWith("/live/");
+  }
+
+  function isShortFormSocialHost() {
+    return SHORT_FORM_HOSTS.has(window.location.hostname.toLowerCase());
+  }
+
   function refreshVideoCache() {
+    if (isYouTubeHost()) {
+      if (!isAllowedYouTubePage()) {
+        videoCache = [];
+        return;
+      }
+      videoCache = Array.from(
+        document.querySelectorAll("#movie_player video.html5-main-video, ytd-watch-flexy #movie_player video")
+      );
+      return;
+    }
     videoCache = Array.from(document.querySelectorAll("video"));
+  }
+
+  function getVisibleOverlapRatio(rect) {
+    const visLeft = Math.max(0, rect.left);
+    const visTop = Math.max(0, rect.top);
+    const visRight = Math.min(window.innerWidth, rect.right);
+    const visBottom = Math.min(window.innerHeight, rect.bottom);
+    const visW = Math.max(0, visRight - visLeft);
+    const visH = Math.max(0, visBottom - visTop);
+    const totalArea = rect.width * rect.height;
+    if (totalArea <= 0 || visH < 120) {
+      return 0;
+    }
+    return (visW * visH) / totalArea;
+  }
+
+  function isQualifyingYouTubeVideo(video) {
+    if (!isAllowedYouTubePage()) {
+      return false;
+    }
+    if (video.closest(YOUTUBE_BLOCKED_ANCESTORS)) {
+      return false;
+    }
+    const moviePlayer = video.closest("#movie_player");
+    if (!moviePlayer) {
+      return false;
+    }
+    if (
+      moviePlayer.classList.contains("ad-showing") ||
+      moviePlayer.classList.contains("ytp-inline-preview-mode")
+    ) {
+      return false;
+    }
+    const watchFlexy = video.closest("ytd-watch-flexy");
+    if (watchFlexy && watchFlexy.hasAttribute("hidden")) {
+      return false;
+    }
+    if (!video.matches("video.html5-main-video") && !watchFlexy) {
+      return false;
+    }
+    return true;
+  }
+
+  function isQualifyingGenericVideo(video, rect) {
+    // Decorative background videos / GIF replacements
+    if (video.loop && video.muted && !video.controls) {
+      return false;
+    }
+
+    // Feed / timeline cards inside <article> (X, Instagram, Reddit, etc.)
+    const inArticle = Boolean(video.closest("article"));
+    if (inArticle && (!video.controls || video.muted)) {
+      return false;
+    }
+
+    // Vertical short-form feed players (Reels / TikTok / vertical timeline clips)
+    if (isShortFormSocialHost()) {
+      const path = (window.location.pathname || "").toLowerCase();
+      if (path.includes("/reel") || path.includes("/shorts") || inArticle) {
+        return false;
+      }
+      if (rect.height > rect.width * 1.15) {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   function isQualifyingVideo(video) {
@@ -48,19 +169,18 @@
     if (rect.width < MIN_VIDEO_WIDTH || rect.height < MIN_VIDEO_HEIGHT) {
       return false;
     }
-    if (
-      rect.bottom <= 0 ||
-      rect.right <= 0 ||
-      rect.top >= window.innerHeight ||
-      rect.left >= window.innerWidth
-    ) {
+    if (getVisibleOverlapRatio(rect) < MIN_VISIBLE_RATIO) {
       return false;
     }
     const style = window.getComputedStyle(video);
     if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
       return false;
     }
-    return true;
+
+    if (isYouTubeHost()) {
+      return isQualifyingYouTubeVideo(video);
+    }
+    return isQualifyingGenericVideo(video, rect);
   }
 
   function findHoveredVideo(x, y) {
@@ -101,26 +221,31 @@
         position: fixed;
         top: 0;
         left: 0;
+        height: 30px;
+        box-sizing: border-box;
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        padding: 4px 6px 4px 8px;
+        padding: 0 8px;
         border-radius: 999px;
-        background: rgba(15, 17, 23, 0.88);
-        border: 1px solid rgba(148, 163, 184, 0.24);
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
+        background: rgba(15, 17, 23, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
         color: #f1f5f9;
         font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-        font-size: 12px;
+        font-size: 11.5px;
         line-height: 1;
         pointer-events: auto;
         user-select: none;
         opacity: 0;
-        transform: translateY(-3px);
-        transition: opacity 0.16s ease, transform 0.16s ease;
+        transform: translateY(-4px);
+        transition: opacity 160ms ease-out, transform 160ms ease-out, background-color 140ms ease;
         visibility: hidden;
+      }
+      .mf-pill:hover {
+        background: rgba(15, 17, 23, 0.94);
       }
       .mf-pill.visible {
         opacity: 1;
@@ -131,15 +256,15 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 18px;
-        height: 18px;
+        width: 14px;
+        height: 14px;
         margin-right: 2px;
         flex-shrink: 0;
       }
       .mf-actions {
         display: inline-flex;
         align-items: center;
-        gap: 3px;
+        gap: 2px;
       }
       .mf-btn {
         appearance: none;
@@ -149,43 +274,46 @@
         font-family: inherit;
         font-size: 11.5px;
         font-weight: 600;
-        padding: 5px 8px;
+        height: 22px;
+        padding: 0 7px;
         border-radius: 999px;
         cursor: pointer;
         display: inline-flex;
         align-items: center;
+        justify-content: center;
         gap: 4px;
-        transition: background-color 0.14s ease, color 0.14s ease;
+        transition: background-color 140ms ease, color 140ms ease;
       }
       .mf-btn:hover {
-        background: rgba(59, 130, 246, 0.24);
+        background: rgba(255, 255, 255, 0.13);
         color: #ffffff;
       }
       .mf-btn:active {
-        background: rgba(59, 130, 246, 0.38);
+        background: rgba(59, 130, 246, 0.36);
       }
       .mf-btn:disabled {
         opacity: 0.5;
         cursor: wait;
       }
       .mf-btn-open {
-        padding: 5px 7px;
-        color: #94a3b8;
+        padding: 0 6px;
+        color: #cbd5e1;
       }
       .mf-btn-open:hover {
         color: #ffffff;
       }
       .mf-sep {
         width: 1px;
-        height: 14px;
-        background: rgba(148, 163, 184, 0.22);
+        height: 12px;
+        background: rgba(255, 255, 255, 0.14);
         margin: 0 1px;
       }
       .mf-status {
         display: none;
         font-size: 11.5px;
         font-weight: 600;
-        padding: 5px 8px;
+        height: 22px;
+        padding: 0 8px;
         border-radius: 999px;
         white-space: nowrap;
       }
@@ -226,7 +354,7 @@
     const btnOpen = makeActionButton("", "open", "Open in MediaForge");
     btnOpen.classList.add("mf-btn-open");
     btnOpen.innerHTML =
-      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
       '<path d="M14 3h7v7"/><path d="M10 14L21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>' +
       "</svg>";
 
@@ -335,11 +463,11 @@
     }
     const rect = activeVideo.getBoundingClientRect();
     const pillRect = pillEl.getBoundingClientRect();
-    const pillW = pillRect.width || 168;
-    const pillH = pillRect.height || 32;
+    const pillW = pillRect.width || 162;
+    const pillH = pillRect.height || 30;
 
-    const top = Math.max(8, Math.min(window.innerHeight - pillH - 8, rect.top + 12));
-    const left = Math.max(8, Math.min(window.innerWidth - pillW - 12, rect.right - pillW - 12));
+    const top = Math.max(8, Math.min(window.innerHeight - pillH - 8, rect.top + 14));
+    const left = Math.max(8, Math.min(window.innerWidth - pillW - 14, rect.right - pillW - 14));
 
     pillEl.style.top = `${Math.round(top)}px`;
     pillEl.style.left = `${Math.round(left)}px`;
@@ -401,10 +529,29 @@
     statusEl = null;
   }
 
+  function handleNavigation() {
+    lastHref = window.location.href;
+    pillHovered = false;
+    if (isYouTubeHost() && !isAllowedYouTubePage()) {
+      removeHost();
+      videoCache = [];
+      return;
+    }
+    hideImmediately();
+    refreshVideoCache();
+  }
+
   function evaluateHover() {
     rafScheduled = false;
+    if (window.location.href !== lastHref) {
+      handleNavigation();
+    }
     if (!enabled || !isHttpPage() || isFullscreen()) {
       hideImmediately();
+      return;
+    }
+    if (isYouTubeHost() && !isAllowedYouTubePage()) {
+      removeHost();
       return;
     }
     if (pillHovered) {
@@ -431,7 +578,13 @@
     (e) => {
       lastPointer.x = e.clientX;
       lastPointer.y = e.clientY;
-      if (!enabled || videoCache.length === 0) {
+      if (!enabled) {
+        return;
+      }
+      if (window.location.href !== lastHref) {
+        handleNavigation();
+      }
+      if (videoCache.length === 0) {
         return;
       }
       queueEvaluate();
@@ -480,9 +633,21 @@
     }
   });
 
+  window.addEventListener("yt-navigate-start", () => {
+    pillHovered = false;
+    hideImmediately();
+  });
+  window.addEventListener("yt-navigate-finish", handleNavigation);
+  window.addEventListener("popstate", handleNavigation);
+  window.addEventListener("hashchange", handleNavigation);
+
   const observer = new MutationObserver(() => {
+    if (window.location.href !== lastHref) {
+      handleNavigation();
+      return;
+    }
     refreshVideoCache();
-    if (activeVideo && !activeVideo.isConnected) {
+    if (activeVideo && (!activeVideo.isConnected || !isQualifyingVideo(activeVideo))) {
       hideImmediately();
     }
   });
