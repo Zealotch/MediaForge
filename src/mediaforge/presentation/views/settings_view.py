@@ -182,6 +182,9 @@ class SettingsView(QWidget):
         form.addRow("Default Download Folder:", dl_row)
 
         self.chk_clipboard = QCheckBox("Detect supported media URLs in clipboard", card)
+        self.chk_auto_paste_focus = QCheckBox(
+            "Auto-paste media URL from clipboard when window gains focus", card
+        )
         self.chk_auto_paste = QCheckBox("Auto-analyze when clicking Paste or dropping links", card)
         self.chk_auto_resume = QCheckBox("Auto-resume unfinished queue items on startup", card)
         self.chk_minimize_to_tray = QCheckBox(
@@ -191,6 +194,7 @@ class SettingsView(QWidget):
             "Check for yt-dlp updates automatically on startup (once every 24h)", card
         )
         form.addRow("", self.chk_clipboard)
+        form.addRow("", self.chk_auto_paste_focus)
         form.addRow("", self.chk_auto_paste)
         form.addRow("", self.chk_auto_resume)
         form.addRow("", self.chk_minimize_to_tray)
@@ -232,7 +236,15 @@ class SettingsView(QWidget):
         form.addRow("Filename Template:", self.txt_filename_tmpl)
 
         self.chk_pl_album = QCheckBox("Use playlist name as Album tag by default", card)
+        self.chk_default_sponsorblock = QCheckBox(
+            "Remove Sponsor Segments by default (SponsorBlock)", card
+        )
+        self.chk_default_chapters = QCheckBox("Embed Chapters by default", card)
+        self.chk_default_subtitles = QCheckBox("Download Subtitles (en/id SRT) by default", card)
         form.addRow("", self.chk_pl_album)
+        form.addRow("", self.chk_default_sponsorblock)
+        form.addRow("", self.chk_default_chapters)
+        form.addRow("", self.chk_default_subtitles)
 
         self.lbl_storage_preview = QLabel("", card)
         self.lbl_storage_preview.setProperty("role", "mono")
@@ -535,6 +547,9 @@ class SettingsView(QWidget):
         self.chk_clipboard.setChecked(
             bool(self._settings.get_setting("input", "monitor_clipboard", False))
         )
+        self.chk_auto_paste_focus.setChecked(
+            bool(self._settings.get_setting("general", "auto_paste_clipboard", True))
+        )
         self.chk_auto_paste.setChecked(
             bool(self._settings.get_setting("input", "auto_analyze_paste", True))
         )
@@ -559,6 +574,15 @@ class SettingsView(QWidget):
         )
         self.chk_pl_album.setChecked(
             bool(self._settings.get_setting("metadata", "use_playlist_album", True))
+        )
+        self.chk_default_sponsorblock.setChecked(
+            bool(self._settings.get_setting("metadata", "sponsorblock_remove", False))
+        )
+        self.chk_default_chapters.setChecked(
+            bool(self._settings.get_setting("metadata", "embed_chapters", False))
+        )
+        self.chk_default_subtitles.setChecked(
+            bool(self._settings.get_setting("metadata", "download_subtitles", False))
         )
 
         self.chk_auto_retry.setChecked(
@@ -618,6 +642,7 @@ class SettingsView(QWidget):
                 "auto_resume_on_startup": self.chk_auto_resume.isChecked(),
                 "minimize_to_tray": self.chk_minimize_to_tray.isChecked(),
                 "check_ytdlp_updates_on_startup": self.chk_check_updates.isChecked(),
+                "auto_paste_clipboard": self.chk_auto_paste_focus.isChecked(),
             },
         )
         self._settings.update_settings(
@@ -643,7 +668,15 @@ class SettingsView(QWidget):
                 "filename_template": self.txt_filename_tmpl.text().strip(),
             },
         )
-        self._settings.set_setting("metadata", "use_playlist_album", self.chk_pl_album.isChecked())
+        self._settings.update_settings(
+            "metadata",
+            {
+                "use_playlist_album": self.chk_pl_album.isChecked(),
+                "sponsorblock_remove": self.chk_default_sponsorblock.isChecked(),
+                "embed_chapters": self.chk_default_chapters.isChecked(),
+                "download_subtitles": self.chk_default_subtitles.isChecked(),
+            },
+        )
         self.toast_requested.emit("Storage settings saved.", "success")
 
     def _save_reliability(self) -> None:

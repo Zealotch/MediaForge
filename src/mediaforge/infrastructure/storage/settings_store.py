@@ -28,6 +28,7 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
         "existing_file_behavior": "Skip",
         "prepend_playlist_index": True,
         "minimize_to_tray": False,
+        "auto_paste_clipboard": True,
     },
     "storage": {
         "mode": "Single Folder",
@@ -38,6 +39,9 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
         "embed_metadata": True,
         "embed_cover": True,
         "use_playlist_album": True,
+        "sponsorblock_remove": False,
+        "embed_chapters": False,
+        "download_subtitles": False,
     },
     "input": {
         "auto_analyze_paste": True,

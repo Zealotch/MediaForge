@@ -111,7 +111,8 @@ class LibraryListModel(QAbstractListModel):
         self._thumb_cache[media_id] = pixmap
         self._thumb_cache.move_to_end(media_id)
         while len(self._thumb_cache) > self._max_cache:
-            self._thumb_cache.popitem(last=False)
+            evicted_id, _ = self._thumb_cache.popitem(last=False)
+            self._requested_ids.discard(evicted_id)
 
         for row in self._rows_by_media_id.get(media_id, ()):
             idx = self.index(row, 0)

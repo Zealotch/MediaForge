@@ -42,6 +42,9 @@ class DownloadProfile:
     use_playlist_as_album: bool = True
     save_thumbnail_separately: bool = False
     write_info_json: bool = False
+    sponsorblock_remove: bool = False
+    embed_chapters: bool = False
+    download_subtitles: bool = False
 
     # Output & storage
     storage_mode: StorageMode = StorageMode.SINGLE_FOLDER
@@ -79,6 +82,9 @@ class DownloadProfile:
             "use_playlist_as_album": self.use_playlist_as_album,
             "save_thumbnail_separately": self.save_thumbnail_separately,
             "write_info_json": self.write_info_json,
+            "sponsorblock_remove": self.sponsorblock_remove,
+            "embed_chapters": self.embed_chapters,
+            "download_subtitles": self.download_subtitles,
             "storage_mode": self.storage_mode.value,
             "output_dir": self.output_dir,
             "folder_template": self.folder_template,
@@ -126,6 +132,9 @@ class DownloadProfile:
             use_playlist_as_album=bool(data.get("use_playlist_as_album", True)),
             save_thumbnail_separately=bool(data.get("save_thumbnail_separately", False)),
             write_info_json=write_info_json,
+            sponsorblock_remove=bool(data.get("sponsorblock_remove", False)),
+            embed_chapters=bool(data.get("embed_chapters", False)),
+            download_subtitles=bool(data.get("download_subtitles", False)),
             storage_mode=StorageMode.from_raw(str(data.get("storage_mode", "Single Folder"))),
             output_dir=output_dir,
             folder_template=str(data.get("folder_template", "")),

@@ -2,7 +2,20 @@
 
 All notable changes to MediaForge are documented in this file.
 
-## [2.1.0] - Unreleased
+## [2.2.0] - 2026-12-29
+
+### Power Features
+- **Timestamp Clipping (`--download-sections`):** Added optional `Start` and `End` timestamp inputs (`HH:MM:SS` or `MM:SS`, open-ended supported) in Download Options with inline validation and automatic `--force-keyframes-at-cuts` for video cuts.
+- **SponsorBlock, Chapters & Subtitles:** Added toggles in Download Options (and configurable defaults in `Settings -> Storage & Naming`) for `--sponsorblock-remove sponsor,selfpromo,interaction`, `--embed-chapters`, and `--write-subs --write-auto-subs --sub-langs "en.*,id.*" --convert-subs srt` (with `--embed-subs` for video).
+- **Smart Auto-Paste on Window Focus:** Automatically populates the URL bar when MediaForge gains focus if the clipboard holds a new HTTP/HTTPS URL and the input is empty or unchanged (configurable under `Settings -> General`).
+- **Multi-URL Batch Paste:** Added a `Batch URLs` dialog (and automatic detection when pasting or dropping multiple links) to trim, filter, deduplicate, and queue 5–20+ links in one click.
+
+### Core Optimizations & Reliability
+- Added optimal SQLite WAL pragmas (`synchronous=NORMAL`, `temp_store=MEMORY`, `cache_size=-16000`) on every connection and clean `PRAGMA optimize` on shutdown.
+- Fixed LRU thumbnail cache eviction in `LibraryListModel` so evicted covers can be reloaded cleanly on scroll-back without RAM growth.
+- Verified `certifi` CA bundle integration in `BinaryUpdater`, `ThumbnailFetcher`, and `MediaForge.spec` for reliable SSL verification on portable Windows builds.
+
+## [2.1.0] - 2026-12-28
 
 ### Desktop UX & Reliability
 - Added Qt-native **Single-Instance Guard** (`SingleInstanceGuard` via `QLocalServer`/`QLocalSocket`) to focus the running window and forward CLI URLs cleanly.

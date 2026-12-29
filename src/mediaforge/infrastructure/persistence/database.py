@@ -35,6 +35,9 @@ class DatabaseManager:
         conn.row_factory = sqlite3.Row
         conn.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms};")
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA temp_store = MEMORY;")
+        conn.execute("PRAGMA cache_size = -16000;")
         return conn
 
     def initialize(self) -> int:
@@ -96,3 +99,13 @@ class DatabaseManager:
             summary = "; ".join(rows) if rows else "empty"
             is_ok = len(rows) == 1 and rows[0].lower() == "ok"
             return is_ok, summary
+
+    def optimize(self) -> None:
+        """Run `PRAGMA optimize` cleanly on shutdown to keep query planner stats fresh."""
+        if not self._initialized or not self._db_path.exists():
+            return
+        try:
+            with self.write_transaction() as conn:
+                conn.execute("PRAGMA optimize;")
+        except sqlite3.Error as exc:
+            logger.debug("Skipping SQLite PRAGMA optimize: %s", exc)

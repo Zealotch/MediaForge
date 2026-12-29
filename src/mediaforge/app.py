@@ -52,8 +52,9 @@ class ApplicationContext:
         return restored
 
     def shutdown(self) -> None:
-        """Gracefully terminate all background pools and save UI state."""
+        """Gracefully terminate all background pools, save UI state, and optimize SQLite."""
         self.window.shutdown_services()
+        self.db.optimize()
 
 
 def _resolve_icon_path(app_dir: Path) -> Path | None:

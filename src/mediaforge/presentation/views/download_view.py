@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QStringListModel, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QEvent, QObject, QStringListModel, Qt, QTimer, Signal
+from PySide6.QtGui import QKeyEvent, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -25,11 +25,12 @@ from PySide6.QtWidgets import (
 )
 
 from mediaforge.application.analyzer_service import AnalyzerService
-from mediaforge.application.job_factory import JobFactory
+from mediaforge.application.job_factory import FormatSelection, JobFactory
 from mediaforge.application.library_service import LibraryService
 from mediaforge.application.queue_engine import QueueEngine
 from mediaforge.application.settings_service import SettingsService
 from mediaforge.domain.models import MediaInfo, PrecheckResult, PrecheckState
+from mediaforge.domain.naming import parse_batch_urls
 from mediaforge.presentation.delegates.playlist_delegate import PlaylistItemDelegate
 from mediaforge.presentation.models.playlist_model import (
     PlaylistFilterProxyModel,
@@ -38,6 +39,7 @@ from mediaforge.presentation.models.playlist_model import (
 from mediaforge.presentation.theme.icons import render_svg_icon
 from mediaforge.presentation.theme.theme_manager import ThemeManager
 from mediaforge.presentation.theme.tokens import ThemeTokens
+from mediaforge.presentation.widgets.batch_urls_dialog import BatchUrlsDialog
 from mediaforge.presentation.widgets.common import DropZoneEmptyCard, StatusPill, repolish
 from mediaforge.presentation.widgets.format_panel import FormatPanel
 
@@ -79,6 +81,11 @@ class DownloadView(QWidget):
         self._current_prechecks: dict[str, PrecheckResult] = {}
         self._is_analyzing = False
         self._quick_download_pending = False
+        self._last_auto_pasted_url = ""
+
+        self._url_hint_timer = QTimer(self)
+        self._url_hint_timer.setSingleShot(True)
+        self._url_hint_timer.setInterval(4000)
 
         self._build_ui()
         self._wire_signals()
@@ -108,6 +115,7 @@ class DownloadView(QWidget):
         self.txt_url.setPlaceholderText("Paste a YouTube or media URL to analyze (Ctrl+L)...")
         self.txt_url.setClearButtonEnabled(True)
         self.txt_url.returnPressed.connect(self.trigger_analyze)
+        self.txt_url.installEventFilter(self)
 
         self._completer_model = QStringListModel(self)
         self._completer = QCompleter(self._completer_model, self)
@@ -131,11 +139,26 @@ class DownloadView(QWidget):
         self.btn_quick_dl.setProperty("variant", "secondary")
         self.btn_quick_dl.clicked.connect(self.trigger_quick_download)
 
+        self.btn_batch_urls = QPushButton("Batch URLs", hero)
+        self.btn_batch_urls.setProperty("variant", "secondary")
+        self.btn_batch_urls.setToolTip(
+            "Paste multiple newline-separated URLs to queue in one click"
+        )
+        self.btn_batch_urls.clicked.connect(lambda: self.open_batch_urls_dialog())
+
         bar_row.addWidget(self.txt_url, stretch=1)
         bar_row.addWidget(self.btn_paste)
         bar_row.addWidget(self.btn_analyze)
         bar_row.addWidget(self.btn_quick_dl)
+        bar_row.addWidget(self.btn_batch_urls)
         hero_layout.addLayout(bar_row)
+
+        self.lbl_url_hint = QLabel("", hero)
+        self.lbl_url_hint.setProperty("role", "subtitle")
+        self.lbl_url_hint.hide()
+        self.txt_url.textEdited.connect(lambda _t: self.lbl_url_hint.hide())
+        self._url_hint_timer.timeout.connect(self.lbl_url_hint.hide)
+        hero_layout.addWidget(self.lbl_url_hint)
 
         self.progress_analyze = QProgressBar(hero)
         self.progress_analyze.setRange(0, 0)
@@ -420,9 +443,102 @@ class DownloadView(QWidget):
         self.txt_url.selectAll()
 
     def load_url(self, url: str, *, auto_analyze: bool = True) -> None:
+        self.lbl_url_hint.hide()
         self.txt_url.setText(url.strip())
+        self.txt_url.setCursorPosition(0)
         if auto_analyze:
             self.trigger_analyze()
+
+    def apply_auto_pasted_url(self, url: str) -> bool:
+        """Populate URL bar on window focus if empty or unchanged since last auto-paste."""
+        clean = url.strip()
+        if not clean or clean == self._last_auto_pasted_url:
+            return False
+        current = self.txt_url.text().strip()
+        if current and current != self._last_auto_pasted_url:
+            return False
+        self._last_auto_pasted_url = clean
+        self.txt_url.setText(clean)
+        self.txt_url.setCursorPosition(0)
+        self.lbl_url_hint.setText("Pasted URL from clipboard")
+        self.lbl_url_hint.show()
+        self._url_hint_timer.start()
+        return True
+
+    def open_batch_urls_dialog(self, initial_text: str = "") -> None:
+        """Open multi-URL paste dialog and enqueue all valid URLs with the chosen profile."""
+        profiles = self._settings.list_profiles()
+        profile_names = [p.name for p in profiles]
+        if not profile_names:
+            self.toast_requested.emit("No download profiles configured.", "error")
+            return
+        active_prof = self.single_format_panel.active_profile()
+        default_prof = (
+            active_prof.name
+            if active_prof is not None
+            else str(
+                self._settings.get_setting("quick_download", "default_profile", profile_names[0])
+                or profile_names[0]
+            )
+        )
+        dlg = BatchUrlsDialog(
+            profile_names,
+            default_profile=default_prof,
+            initial_text=initial_text,
+            parent=self,
+        )
+        if not dlg.exec() or not dlg.urls:
+            return
+
+        prof = self._settings.get_profile(dlg.selected_profile_name) or profiles[0]
+        base_sel = self.single_format_panel.current_selection()
+        selection = FormatSelection(
+            profile_name=prof.name,
+            media_type=prof.media_type,
+            format_selector=JobFactory.default_selector_for_profile(prof),
+            audio_format=prof.audio_format,
+            video_quality=prof.video_quality,
+            metadata_enabled=prof.metadata_enabled,
+            cover_enabled=prof.cover_enabled,
+            use_playlist_as_album=prof.use_playlist_as_album,
+            output_dir=prof.output_dir or base_sel.output_dir,
+            sponsorblock_remove=base_sel.sponsorblock_remove or prof.sponsorblock_remove,
+            embed_chapters=base_sel.embed_chapters or prof.embed_chapters,
+            download_subtitles=base_sel.download_subtitles or prof.download_subtitles,
+        )
+        jobs = JobFactory.from_batch_urls(
+            dlg.urls,
+            selection,
+            profile=prof,
+            settings=self._settings,
+        )
+        report = self._queue.enqueue_jobs(jobs)
+        added = len(report.added_ids)
+        skipped = len(report.skipped_duplicate_ids)
+        if added > 0:
+            if dlg.start_immediately:
+                self._queue.start()
+            msg = f"Queued {added} URL(s) ({prof.name})" + (
+                f" · {skipped} duplicate skipped" if skipped else ""
+            )
+            self.toast_requested.emit(msg, "success")
+            self.navigate_to_queue.emit()
+        else:
+            self.toast_requested.emit("All pasted URLs are already downloaded or queued.", "info")
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if watched is self.txt_url and event.type() == QEvent.Type.KeyPress:
+            key_event = event
+            if isinstance(key_event, QKeyEvent) and key_event.matches(
+                QKeySequence.StandardKey.Paste
+            ):
+                cb = QApplication.clipboard()
+                if cb is not None:
+                    raw = cb.text()
+                    if "\n" in raw and len(parse_batch_urls(raw)) > 1:
+                        self.open_batch_urls_dialog(raw)
+                        return True
+        return super().eventFilter(watched, event)
 
     def trigger_analyze(self) -> None:
         url = self.txt_url.text().strip()
@@ -446,10 +562,17 @@ class DownloadView(QWidget):
         cb = QApplication.clipboard()
         if cb is None:
             return
-        text = cb.text().strip()
+        raw = cb.text()
+        text = raw.strip()
         if not text:
             return
-        self.txt_url.setText(text)
+        batch = parse_batch_urls(raw)
+        if len(batch) > 1:
+            self.open_batch_urls_dialog(raw)
+            return
+        self.lbl_url_hint.hide()
+        self.txt_url.setText(batch[0] if batch else text)
+        self.txt_url.setCursorPosition(0)
         if bool(self._settings.get_setting("input", "auto_analyze_paste", True)):
             self.trigger_analyze()
 
@@ -531,6 +654,7 @@ class DownloadView(QWidget):
         else:
             self.pill_single_precheck.set_status("Ready", variant="accent")
 
+        self.single_format_panel.clear_clip_inputs()
         self.single_format_panel.set_media_info(info)
         self.lbl_thumb.setPixmap(QPixmap())
         self.lbl_thumb.setText("Loading preview..." if info.thumbnail else "No Preview")
@@ -614,6 +738,10 @@ class DownloadView(QWidget):
 
     def _enqueue_single(self, *, start_now: bool) -> None:
         if self._current_media is None:
+            return
+        clip_ok, clip_err = self.single_format_panel.validate_clip_inputs()
+        if not clip_ok:
+            self.toast_requested.emit(clip_err, "warning")
             return
         selection = self.single_format_panel.current_selection()
         profile = self.single_format_panel.active_profile()

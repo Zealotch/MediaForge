@@ -100,6 +100,8 @@ def test_presentation_layer_import_boundaries() -> None:
         "sqlite3",
         "subprocess",
         "http.server",
+        "urllib",
+        "ssl",
         "mediaforge.infrastructure",
     )
     imports = _collect_imports(SRC_ROOT / "presentation")
