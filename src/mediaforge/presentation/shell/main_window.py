@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import logging
 
-from PySide6.QtCore import QByteArray, Qt, QTimer
+from PySide6.QtCore import QByteArray, QEvent, Qt, QTimer
 from PySide6.QtGui import (
     QCloseEvent,
     QDragEnterEvent,
@@ -37,6 +37,7 @@ from mediaforge.application.diagnostics_service import (
 from mediaforge.application.library_service import LibraryService
 from mediaforge.application.queue_engine import QueueEngine
 from mediaforge.application.settings_service import SettingsService
+from mediaforge.domain.naming import is_valid_http_url
 from mediaforge.presentation.shell.sidebar import SidebarNav
 from mediaforge.presentation.shell.tray_icon import MediaForgeTrayIcon
 from mediaforge.presentation.theme.icons import render_svg_icon
@@ -75,6 +76,7 @@ class MainWindow(QMainWindow):
         self._settings = settings_service
         self._theme = theme_manager
         self._last_clipboard_url = ""
+        self._last_auto_pasted_url = ""
         self._startup_diag_checked = False
         self._startup_update_notified = False
         self._shutting_down = False
@@ -350,6 +352,31 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         self._apply_native_titlebar(self._theme.tokens)
 
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if (
+            event.type() == QEvent.Type.ActivationChange
+            and self.isActiveWindow()
+            and not self._shutting_down
+        ):
+            self._try_auto_paste_clipboard()
+
+    def _try_auto_paste_clipboard(self) -> None:
+        """Smart auto-paste valid media URL from clipboard on window focus."""
+        if not bool(self._settings.get_setting("general", "auto_paste_clipboard", True)):
+            return
+        cb = QApplication.clipboard()
+        if cb is None:
+            return
+        raw = cb.text()
+        if not raw or "\n" in raw.strip():
+            return
+        text = raw.strip()
+        if not is_valid_http_url(text) or text == self._last_auto_pasted_url:
+            return
+        if self.download_view.apply_auto_pasted_url(text):
+            self._last_auto_pasted_url = text
+
     def _update_queue_badge(self) -> None:
         active_count = sum(1 for j in self._queue.jobs if j.status.is_active)
         has_paused = any(j.status.value == "Paused" for j in self._queue.jobs)
@@ -443,13 +470,11 @@ class MainWindow(QMainWindow):
             return
 
         self.navigate_to(0)
+        if len(valid) > 1:
+            self.download_view.open_batch_urls_dialog("\n".join(valid))
+            return
         auto = bool(self._settings.get_setting("input", "auto_analyze_paste", True))
         self.download_view.load_url(valid[0], auto_analyze=auto)
-        if len(valid) > 1:
-            self.toast_manager.show_toast(
-                f"Detected {len(valid)} URLs — loaded the first link.",
-                level="info",
-            )
 
     # --- Multi-Monitor Safe State Persistence & Clean Shutdown ---
 

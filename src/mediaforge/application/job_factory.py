@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from urllib.parse import parse_qs, urlparse
 
 from mediaforge.application.settings_service import SettingsService
 from mediaforge.domain.models.enums import DownloadStatus, MediaType, StorageMode
 from mediaforge.domain.models.job import DownloadJob, JobConfig
 from mediaforge.domain.models.media import MediaInfo, PlaylistItem
 from mediaforge.domain.models.profile import DownloadProfile
+from mediaforge.domain.naming.clip_and_urls import validate_clip_range
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +29,11 @@ class FormatSelection:
     cover_enabled: bool = True
     use_playlist_as_album: bool = True
     output_dir: str = ""
+    clip_start: str = ""
+    clip_end: str = ""
+    sponsorblock_remove: bool = False
+    embed_chapters: bool = False
+    download_subtitles: bool = False
 
 
 class JobFactory:
@@ -68,6 +76,7 @@ class JobFactory:
         global_folder_tmpl = str(settings.get_setting("storage", "folder_template", ""))
         global_filename_tmpl = str(settings.get_setting("storage", "filename_template", ""))
         default_dl = settings.get_default_download_dir()
+        clip_start, clip_end = validate_clip_range(selection.clip_start, selection.clip_end)
 
         if profile is not None:
             storage_mode = profile.storage_mode
@@ -92,6 +101,11 @@ class JobFactory:
                 use_playlist_as_album=selection.use_playlist_as_album,
                 save_thumbnail_separately=profile.save_thumbnail_separately,
                 write_info_json=profile.write_info_json,
+                clip_start=clip_start,
+                clip_end=clip_end,
+                sponsorblock_remove=selection.sponsorblock_remove,
+                embed_chapters=selection.embed_chapters,
+                download_subtitles=selection.download_subtitles,
                 storage_mode=storage_mode,
                 output_dir=output_dir,
                 folder_template=folder_tmpl,
@@ -112,6 +126,11 @@ class JobFactory:
             metadata_enabled=selection.metadata_enabled,
             cover_enabled=selection.cover_enabled,
             use_playlist_as_album=selection.use_playlist_as_album,
+            clip_start=clip_start,
+            clip_end=clip_end,
+            sponsorblock_remove=selection.sponsorblock_remove,
+            embed_chapters=selection.embed_chapters,
+            download_subtitles=selection.download_subtitles,
             storage_mode=global_storage_mode,
             output_dir=output_dir,
             folder_template=global_folder_tmpl,
@@ -164,8 +183,57 @@ class JobFactory:
             cover_enabled=profile.cover_enabled,
             use_playlist_as_album=profile.use_playlist_as_album,
             output_dir=profile.output_dir,
+            sponsorblock_remove=profile.sponsorblock_remove
+            or bool(settings.get_setting("metadata", "sponsorblock_remove", False)),
+            embed_chapters=profile.embed_chapters
+            or bool(settings.get_setting("metadata", "embed_chapters", False)),
+            download_subtitles=profile.download_subtitles
+            or bool(settings.get_setting("metadata", "download_subtitles", False)),
         )
         return cls.from_media_info(media, selection, profile=profile, settings=settings)
+
+    @staticmethod
+    def _derive_media_id(url: str) -> str:
+        parsed = urlparse(url)
+        host = parsed.netloc.lower()
+        if "youtube.com" in host or "youtu.be" in host:
+            if "youtu.be" in host:
+                vid = parsed.path.strip("/").split("/")[0]
+                if vid:
+                    return vid
+            qs = parse_qs(parsed.query)
+            if qs.get("v"):
+                return qs["v"][0]
+        return hashlib.sha1(url.encode("utf-8")).hexdigest()[:12]
+
+    @classmethod
+    def from_batch_urls(
+        cls,
+        urls: Sequence[str],
+        selection: FormatSelection,
+        *,
+        profile: DownloadProfile | None,
+        settings: SettingsService,
+    ) -> list[DownloadJob]:
+        """Build DownloadJobs directly from a batch of raw HTTP/HTTPS URLs."""
+        cfg = cls.build_job_config(selection, profile=profile, settings=settings)
+        jobs: list[DownloadJob] = []
+        for raw_url in urls:
+            url = raw_url.strip()
+            if not url:
+                continue
+            media_id = cls._derive_media_id(url)
+            jobs.append(
+                DownloadJob(
+                    job_id=str(uuid.uuid4()),
+                    media_id=media_id,
+                    source_url=url,
+                    title=url,
+                    config=cfg,
+                    status=DownloadStatus.QUEUED,
+                )
+            )
+        return jobs
 
     @classmethod
     def from_playlist_items(

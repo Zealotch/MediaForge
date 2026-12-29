@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mediaforge"
-version = "2.0.0"
+version = "2.2.0"
 description = "Modern open-source desktop media downloader and library manager powered by yt-dlp and FFmpeg"
 readme = "README.md"
 license = { text = "MIT" }

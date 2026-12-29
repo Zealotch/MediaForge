@@ -8,6 +8,7 @@ from pathlib import Path
 
 from mediaforge.domain.models.enums import MediaType, StorageMode
 from mediaforge.domain.models.job import DownloadJob
+from mediaforge.domain.naming.clip_and_urls import format_ytdlp_download_section
 from mediaforge.domain.naming.template_engine import TemplateEngine
 
 PROGRESS_PREFIX = "MF_PROGRESS::"
@@ -147,6 +148,32 @@ class YtDlpCommandBuilder:
             args.append("--write-thumbnail")
         if cfg.write_info_json:
             args.append("--write-info-json")
+
+        # Timestamp clipping (--download-sections)
+        section = format_ytdlp_download_section(cfg.clip_start, cfg.clip_end)
+        if section:
+            args.extend(["--download-sections", section])
+            if cfg.media_type == MediaType.VIDEO:
+                args.append("--force-keyframes-at-cuts")
+
+        # SponsorBlock, Chapters & Subtitles
+        if cfg.sponsorblock_remove:
+            args.extend(["--sponsorblock-remove", "sponsor,selfpromo,interaction"])
+        if cfg.embed_chapters:
+            args.append("--embed-chapters")
+        if cfg.download_subtitles:
+            args.extend(
+                [
+                    "--write-subs",
+                    "--write-auto-subs",
+                    "--sub-langs",
+                    "en.*,id.*",
+                    "--convert-subs",
+                    "srt",
+                ]
+            )
+            if cfg.media_type == MediaType.VIDEO:
+                args.append("--embed-subs")
 
         # Network / fragment retries
         if cfg.retry_count >= 0:

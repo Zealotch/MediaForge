@@ -37,6 +37,7 @@
 | **Concurrent Queue Engine** | Configurable 1–4 concurrent workers with real **Pause** (preserving `.part` for `--continue`), **Resume**, **Cancel** (auto-cleaning `.part` and orphan thumbnails), and structured JSON progress streaming. |
 | **Built-In Reliability** | Centralized error classification, jittered exponential backoff, circuit-breaker cooldown sync, and crash-safe SQLite WAL persistence (Schema v4). |
 | **In-App `yt-dlp` Updater** | One-click GitHub Releases check (24h throttled on startup) with **SHA256 verification** (`SHA2-256SUMS`), active-download guard, and atomic binary replacement. |
+| **Power Download Options** | Optional timestamp clipping (`--download-sections`), SponsorBlock segment removal, embedded chapters, subtitle downloads (SRT/embedded), smart clipboard auto-paste on focus, and multi-URL batch queueing. |
 | **Smart Profiles & Library** | Built-in & custom profiles (`Music M4A`, `Music Opus`, `Music MP3`, `Video 1080p`), embedded metadata & cover art, automatic folder organization, and a visual cover-art Library with Detail Drawer. |
 | **Cookie-Free Privacy** | Never reads browser cookies, browser profiles, or user credentials. |
 
@@ -67,14 +68,14 @@
 
 No Python installation required — `yt-dlp.exe` and `ffmpeg.exe` are bundled out of the box.
 
-1. Download **`MediaForge-v2.0.0-Windows-x64-Portable.zip`** from [**GitHub Releases**](https://github.com/Zealotch/MediaForge/releases/latest).
+1. Download **`MediaForge-v2.2.0-Windows-x64-Portable.zip`** from [**GitHub Releases**](https://github.com/Zealotch/MediaForge/releases/latest).
 2. Extract the archive to any folder (e.g., `D:\Apps\MediaForge`).
 3. Run **`MediaForge.exe`** — settings, profiles, and your SQLite library stay self-contained inside `./data/` via the `.portable` marker.
 
 > [!NOTE]
 > **Windows SmartScreen:** Because MediaForge is an unsigned open-source executable, Windows may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway** to proceed. You can verify the ZIP integrity against **`SHA256SUMS.txt`** on the release page:
 > ```powershell
-> Get-FileHash .\MediaForge-v2.0.0-Windows-x64-Portable.zip -Algorithm SHA256
+> Get-FileHash .\MediaForge-v2.2.0-Windows-x64-Portable.zip -Algorithm SHA256
 > ```
 
 ### Option 2: Run from Source (Windows / PowerShell)
@@ -103,7 +104,7 @@ python -m venv venv
 .\build.ps1 -Zip
 # Outputs:
 #   dist\MediaForge-Portable-x64\MediaForge.exe
-#   dist\MediaForge-v2.0.0-Windows-x64-Portable.zip
+#   dist\MediaForge-v2.2.0-Windows-x64-Portable.zip
 ```
 
 #### Run Quality Gates

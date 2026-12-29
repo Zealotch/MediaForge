@@ -221,3 +221,95 @@ def test_js_runtime_flag_injected_for_analyze_and_download(tmp_path: Path) -> No
     )
     assert "--js-runtimes" in dl_args
     assert dl_args[dl_args.index("--js-runtimes") + 1] == f"node:{node_path}"
+
+
+def test_timestamp_clipping_args_for_video_and_audio(tmp_path: Path) -> None:
+    video_job = DownloadJob(
+        job_id="clip-v",
+        media_id="vidclip",
+        source_url="https://www.youtube.com/watch?v=vidclip",
+        title="Clip Video",
+        config=JobConfig(
+            media_type=MediaType.VIDEO,
+            video_quality="1080p",
+            clip_start="00:30",
+            clip_end="01:45",
+        ),
+    )
+    v_args, _ = YtDlpCommandBuilder.build_download_command(
+        video_job,
+        _bins(tmp_path),
+        default_output_dir=tmp_path / "dl",
+    )
+    assert "--download-sections" in v_args
+    assert v_args[v_args.index("--download-sections") + 1] == "*00:30-01:45"
+    assert "--force-keyframes-at-cuts" in v_args
+
+    audio_job = DownloadJob(
+        job_id="clip-a",
+        media_id="audclip",
+        source_url="https://music.youtube.com/watch?v=audclip",
+        title="Clip Audio",
+        config=JobConfig(
+            media_type=MediaType.AUDIO,
+            audio_format="m4a",
+            clip_start="00:15",
+            clip_end="",
+        ),
+    )
+    a_args, _ = YtDlpCommandBuilder.build_download_command(
+        audio_job,
+        _bins(tmp_path),
+        default_output_dir=tmp_path / "dl",
+    )
+    assert "--download-sections" in a_args
+    assert a_args[a_args.index("--download-sections") + 1] == "*00:15-inf"
+    assert "--force-keyframes-at-cuts" not in a_args
+
+
+def test_sponsorblock_chapters_and_subtitles_flags(tmp_path: Path) -> None:
+    video_job = DownloadJob(
+        job_id="feat-v",
+        media_id="vidfeat",
+        source_url="https://www.youtube.com/watch?v=vidfeat",
+        title="Feature Video",
+        config=JobConfig(
+            media_type=MediaType.VIDEO,
+            video_quality="1080p",
+            sponsorblock_remove=True,
+            embed_chapters=True,
+            download_subtitles=True,
+        ),
+    )
+    v_args, _ = YtDlpCommandBuilder.build_download_command(
+        video_job,
+        _bins(tmp_path),
+        default_output_dir=tmp_path / "dl",
+    )
+    assert "--sponsorblock-remove" in v_args
+    assert v_args[v_args.index("--sponsorblock-remove") + 1] == "sponsor,selfpromo,interaction"
+    assert "--embed-chapters" in v_args
+    assert "--write-subs" in v_args
+    assert "--write-auto-subs" in v_args
+    assert v_args[v_args.index("--sub-langs") + 1] == "en.*,id.*"
+    assert v_args[v_args.index("--convert-subs") + 1] == "srt"
+    assert "--embed-subs" in v_args
+
+    audio_job = DownloadJob(
+        job_id="feat-a",
+        media_id="audfeat",
+        source_url="https://music.youtube.com/watch?v=audfeat",
+        title="Feature Audio",
+        config=JobConfig(
+            media_type=MediaType.AUDIO,
+            audio_format="m4a",
+            download_subtitles=True,
+        ),
+    )
+    a_args, _ = YtDlpCommandBuilder.build_download_command(
+        audio_job,
+        _bins(tmp_path),
+        default_output_dir=tmp_path / "dl",
+    )
+    assert "--write-subs" in a_args
+    assert "--embed-subs" not in a_args

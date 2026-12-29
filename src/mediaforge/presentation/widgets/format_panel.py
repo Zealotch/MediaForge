@@ -30,7 +30,7 @@ from mediaforge.domain.models import (
     MediaType,
     StorageMode,
 )
-from mediaforge.domain.naming import TemplateEngine
+from mediaforge.domain.naming import TemplateEngine, validate_clip_range
 from mediaforge.presentation.theme.icons import render_svg_icon
 from mediaforge.presentation.theme.theme_manager import ThemeManager
 from mediaforge.presentation.theme.tokens import ThemeTokens
@@ -170,6 +170,69 @@ class FormatPanel(QFrame):
         row3.addStretch()
         root.addLayout(row3)
 
+        # Row 3b: SponsorBlock / Chapters / Subtitles switches
+        row3b = QHBoxLayout()
+        row3b.setSpacing(16)
+        self.chk_sponsorblock = QCheckBox("Remove Sponsor Segments", self)
+        self.chk_chapters = QCheckBox("Embed Chapters", self)
+        self.chk_subtitles = QCheckBox("Download Subtitles", self)
+
+        self.chk_sponsorblock.setChecked(
+            bool(self._settings.get_setting("metadata", "sponsorblock_remove", False))
+        )
+        self.chk_chapters.setChecked(
+            bool(self._settings.get_setting("metadata", "embed_chapters", False))
+        )
+        self.chk_subtitles.setChecked(
+            bool(self._settings.get_setting("metadata", "download_subtitles", False))
+        )
+
+        self.chk_sponsorblock.toggled.connect(self._on_manual_change)
+        self.chk_chapters.toggled.connect(self._on_manual_change)
+        self.chk_subtitles.toggled.connect(self._on_manual_change)
+
+        row3b.addWidget(self.chk_sponsorblock)
+        row3b.addWidget(self.chk_chapters)
+        row3b.addWidget(self.chk_subtitles)
+        row3b.addStretch()
+        root.addLayout(row3b)
+
+        # Row 3c: Optional Timestamp Clipping (Single Media)
+        self.clip_row_widget = QWidget(self)
+        clip_row = QHBoxLayout(self.clip_row_widget)
+        clip_row.setContentsMargins(0, 0, 0, 0)
+        clip_row.setSpacing(8)
+
+        lbl_clip = QLabel("Clip Range", self.clip_row_widget)
+        lbl_clip.setProperty("role", "subtitle")
+
+        self.txt_clip_start = QLineEdit(self.clip_row_widget)
+        self.txt_clip_start.setPlaceholderText("00:00")
+        self.txt_clip_start.setFixedWidth(96)
+        self.txt_clip_start.setToolTip("Optional start timestamp (HH:MM:SS or MM:SS)")
+        self.txt_clip_start.textChanged.connect(self._on_clip_changed)
+
+        lbl_clip_sep = QLabel("to", self.clip_row_widget)
+        lbl_clip_sep.setProperty("role", "subtitle")
+
+        self.txt_clip_end = QLineEdit(self.clip_row_widget)
+        self.txt_clip_end.setPlaceholderText("00:00")
+        self.txt_clip_end.setFixedWidth(96)
+        self.txt_clip_end.setToolTip("Optional end timestamp (HH:MM:SS or MM:SS)")
+        self.txt_clip_end.textChanged.connect(self._on_clip_changed)
+
+        self.lbl_clip_hint = QLabel("Optional (HH:MM:SS or MM:SS)", self.clip_row_widget)
+        self.lbl_clip_hint.setProperty("role", "subtitle")
+
+        clip_row.addWidget(lbl_clip)
+        clip_row.addWidget(self.txt_clip_start)
+        clip_row.addWidget(lbl_clip_sep)
+        clip_row.addWidget(self.txt_clip_end)
+        clip_row.addWidget(self.lbl_clip_hint)
+        clip_row.addStretch()
+        self.clip_row_widget.setVisible(not self._is_playlist_mode)
+        root.addWidget(self.clip_row_widget)
+
         # Row 4: Output Folder picker
         row4 = QHBoxLayout()
         row4.setSpacing(8)
@@ -270,6 +333,23 @@ class FormatPanel(QFrame):
             return None
         return self._settings.get_profile(name)
 
+    def validate_clip_inputs(self) -> tuple[bool, str]:
+        """Validate optional clip timestamps and return `(is_valid, error_message)`."""
+        if self._is_playlist_mode:
+            return True, ""
+        try:
+            validate_clip_range(self.txt_clip_start.text(), self.txt_clip_end.text())
+        except ValueError as exc:
+            return False, str(exc)
+        return True, ""
+
+    def clear_clip_inputs(self) -> None:
+        self._updating_ui = True
+        self.txt_clip_start.clear()
+        self.txt_clip_end.clear()
+        self.lbl_clip_hint.setText("Optional (HH:MM:SS or MM:SS)")
+        self._updating_ui = False
+
     def current_selection(self) -> FormatSelection:
         data = self.combo_format.currentData()
         fmt_dict = data if isinstance(data, dict) else {}
@@ -284,6 +364,11 @@ class FormatPanel(QFrame):
             cover_enabled=self.chk_cover.isChecked(),
             use_playlist_as_album=self.chk_playlist_album.isChecked(),
             output_dir=self.txt_output.text().strip(),
+            clip_start="" if self._is_playlist_mode else self.txt_clip_start.text().strip(),
+            clip_end="" if self._is_playlist_mode else self.txt_clip_end.text().strip(),
+            sponsorblock_remove=self.chk_sponsorblock.isChecked(),
+            embed_chapters=self.chk_chapters.isChecked(),
+            download_subtitles=self.chk_subtitles.isChecked(),
         )
 
     def update_preview(self) -> None:
@@ -414,6 +499,18 @@ class FormatPanel(QFrame):
             self.chk_playlist_album.setChecked(
                 prof.use_playlist_as_album if self._is_playlist_mode else False
             )
+            self.chk_sponsorblock.setChecked(
+                prof.sponsorblock_remove
+                or bool(self._settings.get_setting("metadata", "sponsorblock_remove", False))
+            )
+            self.chk_chapters.setChecked(
+                prof.embed_chapters
+                or bool(self._settings.get_setting("metadata", "embed_chapters", False))
+            )
+            self.chk_subtitles.setChecked(
+                prof.download_subtitles
+                or bool(self._settings.get_setting("metadata", "download_subtitles", False))
+            )
             self.txt_output.setText(os.path.normpath(prof.output_dir) if prof.output_dir else "")
             self._updating_ui = False
 
@@ -429,6 +526,21 @@ class FormatPanel(QFrame):
             self.combo_profile.setCurrentText("Custom")
         self._updating_ui = False
         self.update_preview()
+        self.configuration_changed.emit()
+
+    def _on_clip_changed(self, *_args: object) -> None:
+        if self._updating_ui:
+            return
+        ok, err = self.validate_clip_inputs()
+        if ok:
+            start = self.txt_clip_start.text().strip()
+            end = self.txt_clip_end.text().strip()
+            if start or end:
+                self.lbl_clip_hint.setText(f"Clip: {start or '00:00'} -> {end or 'End'}")
+            else:
+                self.lbl_clip_hint.setText("Optional (HH:MM:SS or MM:SS)")
+        else:
+            self.lbl_clip_hint.setText(err)
         self.configuration_changed.emit()
 
     def _on_manual_change(self, *_args: object) -> None:
