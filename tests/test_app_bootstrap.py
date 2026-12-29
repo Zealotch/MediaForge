@@ -41,6 +41,14 @@ def test_build_application_context_isolated_startup_recovery_and_shutdown(
     ctx = build_application_context(paths=paths, enable_console_log=False)
     qtbot.addWidget(ctx.window)
     try:
+        # PySide6 6.11+ requires weakref support on ApplicationContext for bound-method signals
+        from PySide6.QtWidgets import QApplication
+
+        qapp = QApplication.instance()
+        assert qapp is not None
+        qapp.aboutToQuit.connect(ctx.shutdown)
+        qapp.aboutToQuit.disconnect(ctx.shutdown)
+
         # All 5 real views mounted
         assert ctx.window.pages.count() == 5
 

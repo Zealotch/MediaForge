@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import ssl
 import sys
 import tempfile
 import urllib.error
@@ -16,6 +17,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import certifi
 
 logger = logging.getLogger("mediaforge.infrastructure.engine.binary_updater")
 
@@ -115,7 +118,8 @@ class BinaryUpdater:
                 "Accept": accept,
             },
         )
-        return urllib.request.urlopen(req, timeout=timeout_s)
+        ctx = ssl.create_default_context(cafile=certifi.where())
+        return urllib.request.urlopen(req, timeout=timeout_s, context=ctx)
 
     def check_ytdlp_update(
         self,

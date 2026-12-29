@@ -179,3 +179,31 @@ def test_update_ytdlp_rejects_sha256_mismatch_and_cleans_temp_file(tmp_path: Pat
     assert "checksum" in res.message.lower()
     assert target.read_bytes() == b"safe-original-binary"
     assert list(target.parent.glob("*.tmp")) == []
+
+
+def test_open_url_uses_certifi_ssl_context() -> None:
+    import ssl
+
+    import certifi
+
+    updater = BinaryUpdater()
+    captured: dict[str, Any] = {}
+
+    def _fake_urlopen(req: Any, *, timeout: float, context: ssl.SSLContext) -> _FakeHTTPResponse:
+        captured["url"] = req.full_url
+        captured["timeout"] = timeout
+        captured["context"] = context
+        return _FakeHTTPResponse(b"{}")
+
+    where_target = "mediaforge.infrastructure.engine.binary_updater.certifi.where"
+    open_target = "mediaforge.infrastructure.engine.binary_updater.urllib.request.urlopen"
+    url = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+    with (
+        patch(where_target, return_value=certifi.where()) as mock_where,
+        patch(open_target, side_effect=_fake_urlopen),
+        updater._open_url(url) as resp,
+    ):
+        assert resp.read() == b"{}"
+
+    mock_where.assert_called_once()
+    assert isinstance(captured["context"], ssl.SSLContext)

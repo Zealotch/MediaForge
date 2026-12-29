@@ -67,11 +67,6 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
     "interface": {
         "theme": "dark",
     },
-    "bridge": {
-        "enabled": False,
-        "port": 47821,
-        "token": "",
-    },
 }
 
 
@@ -134,6 +129,11 @@ class SettingsStore:
             del data["auth"]
             changed = True
 
+        # Strip removed local bridge section safely if present in legacy configs
+        if "bridge" in data:
+            del data["bridge"]
+            changed = True
+
         general = data.setdefault("general", {})
 
         # Fix v1 SettingsWindow bug where display text was saved instead of mode key
@@ -169,17 +169,6 @@ class SettingsStore:
         theme = str(interface.get("theme", "dark")).strip().lower()
         if theme not in ("dark", "light", "system"):
             interface["theme"] = "dark"
-            changed = True
-
-        # Clamp bridge port to valid unprivileged range [1024, 65535]
-        bridge = data.setdefault("bridge", {})
-        try:
-            port = int(bridge.get("port", 47821))
-        except (TypeError, ValueError):
-            port = 47821
-        port = max(1024, min(65535, port))
-        if bridge.get("port") != port:
-            bridge["port"] = port
             changed = True
 
         return changed

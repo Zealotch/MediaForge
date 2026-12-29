@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PyInstaller.utils.hooks import collect_data_files
+
 ROOT = Path(SPECPATH).resolve()
 
 a = Analysis(
@@ -13,9 +15,11 @@ a = Analysis(
     binaries=[],
     datas=[
         (str(ROOT / "resources"), "resources"),
+        *collect_data_files("certifi"),
     ],
     hiddenimports=[
         "PySide6.QtSvg",
+        "certifi",
     ],
     hookspath=[],
     hooksconfig={},

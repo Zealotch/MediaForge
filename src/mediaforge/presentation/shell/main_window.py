@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
 )
 
 from mediaforge.application.analyzer_service import AnalyzerService
-from mediaforge.application.bridge_service import BridgeService
 from mediaforge.application.diagnostics_service import (
     DiagnosticsReport,
     DiagnosticsService,
@@ -66,7 +65,6 @@ class MainWindow(QMainWindow):
         diagnostics_service: DiagnosticsService,
         settings_service: SettingsService,
         theme_manager: ThemeManager,
-        bridge_service: BridgeService | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -76,7 +74,6 @@ class MainWindow(QMainWindow):
         self._diagnostics = diagnostics_service
         self._settings = settings_service
         self._theme = theme_manager
-        self._bridge = bridge_service
         self._last_clipboard_url = ""
         self._startup_diag_checked = False
         self._startup_update_notified = False
@@ -195,7 +192,6 @@ class MainWindow(QMainWindow):
             settings_service=self._settings,
             diagnostics_service=self._diagnostics,
             theme_manager=self._theme,
-            bridge_service=self._bridge,
             parent=self.pages,
         )
 
@@ -245,10 +241,6 @@ class MainWindow(QMainWindow):
         self.tray_icon.pause_all_requested.connect(self._queue.pause_all)
         self.tray_icon.resume_all_requested.connect(self._queue.resume_all)
         self.tray_icon.quit_requested.connect(self.quit_application)
-
-        if self._bridge is not None:
-            self._bridge.open_url_requested.connect(self.bring_to_front)
-            self._bridge.notification_requested.connect(self._on_bridge_notification)
 
         cb = QApplication.clipboard()
         if cb is not None:
@@ -374,12 +366,6 @@ class MainWindow(QMainWindow):
         if clean.startswith(("http://", "https://")):
             self.navigate_to(0)
             self.download_view.load_url(clean, auto_analyze=True)
-
-    def _on_bridge_notification(self, title: str, message: str) -> None:
-        if self.isHidden() or self.isMinimized():
-            self.tray_icon.notify(title, message)
-        else:
-            self.toast_manager.show_toast(message, level="info")
 
     def _on_job_finished(self, _job_id: str, title: str, success: bool) -> None:
         if success:
@@ -520,8 +506,6 @@ class MainWindow(QMainWindow):
         self._shutting_down = True
         self._refresh_timer.stop()
         self._save_ui_state()
-        if self._bridge is not None:
-            self._bridge.shutdown()
         self.tray_icon.hide()
         self._analyzer.shutdown(timeout_ms=2000)
         self._library.shutdown(timeout_ms=2000)

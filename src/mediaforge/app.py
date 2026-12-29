@@ -14,7 +14,6 @@ from PySide6.QtWidgets import QApplication
 from mediaforge import __version__
 from mediaforge.application import (
     AnalyzerService,
-    BridgeService,
     DiagnosticsService,
     DuplicateService,
     LibraryService,
@@ -32,7 +31,7 @@ from mediaforge.presentation.theme import ThemeManager
 logger = logging.getLogger("mediaforge.app")
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, weakref_slot=True)
 class ApplicationContext:
     """Holds all wired application singletons for clean lifecycle and testability."""
 
@@ -43,7 +42,6 @@ class ApplicationContext:
     analyzer_service: AnalyzerService
     library_service: LibraryService
     diagnostics_service: DiagnosticsService
-    bridge_service: BridgeService
     theme_manager: ThemeManager
     window: MainWindow
 
@@ -132,15 +130,6 @@ def build_application_context(
         cache_store=cache_store,
         active_workers_check=queue_engine.has_active_workers,
     )
-    bridge_service = BridgeService(
-        settings_store=settings_store,
-        profile_store=profile_store,
-        settings_service=settings_service,
-        queue_engine=queue_engine,
-        analyzer_adapter=analyzer_adapter,
-        binary_resolver=binary_resolver,
-        app_version=__version__,
-    )
 
     # Presentation
     theme_manager = ThemeManager(settings_service.get_theme_name())
@@ -153,7 +142,6 @@ def build_application_context(
         diagnostics_service=diagnostics_service,
         settings_service=settings_service,
         theme_manager=theme_manager,
-        bridge_service=bridge_service,
     )
 
     return ApplicationContext(
@@ -164,7 +152,6 @@ def build_application_context(
         analyzer_service=analyzer_service,
         library_service=library_service,
         diagnostics_service=diagnostics_service,
-        bridge_service=bridge_service,
         theme_manager=theme_manager,
         window=window,
     )
@@ -210,7 +197,6 @@ def main() -> int:
     app.aboutToQuit.connect(ctx.shutdown)
 
     ctx.restore_on_startup()
-    ctx.bridge_service.start_if_enabled()
     ctx.window.show()
     ctx.window.schedule_startup_diagnostics()
 

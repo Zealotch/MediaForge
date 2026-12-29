@@ -2,6 +2,14 @@
 
 All notable changes to MediaForge are documented in this file.
 
+## [2.1.0] - Unreleased
+
+### Desktop UX & Reliability
+- Added Qt-native **Single-Instance Guard** (`SingleInstanceGuard` via `QLocalServer`/`QLocalSocket`) to focus the running window and forward CLI URLs cleanly.
+- Added **System Tray integration** (`MediaForgeTrayIcon`) with quick actions (`Open MediaForge`, `Pause All`, `Resume All`, active download count, `Quit MediaForge`) and a `Minimize to System Tray` preference under `Settings -> General`.
+- Bundled `certifi` CA certificates in the portable PyInstaller build and wired explicit `ssl.create_default_context(cafile=certifi.where())` in the in-app `yt-dlp` updater and thumbnail fetcher.
+- Fixed PySide6 6.11+ `aboutToQuit` weak-reference crash on slotted `ApplicationContext` (`weakref_slot=True`).
+
 ## [2.0.0] - 2026-12-26
 
 ### Architecture & Core Engine

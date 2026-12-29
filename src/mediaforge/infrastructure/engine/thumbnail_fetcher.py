@@ -6,12 +6,14 @@ import contextlib
 import io
 import logging
 import os
+import ssl
 import tempfile
 import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+import certifi
 from PIL import Image, UnidentifiedImageError
 
 from mediaforge.infrastructure.storage.cache_store import CacheStore
@@ -107,7 +109,8 @@ class ThumbnailFetcher:
     def _download_bytes(self, url: str) -> bytes | None:
         req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout_s) as resp:
+            ctx = ssl.create_default_context(cafile=certifi.where())
+            with urllib.request.urlopen(req, timeout=self._timeout_s, context=ctx) as resp:
                 data = resp.read()
                 return bytes(data) if data else None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:

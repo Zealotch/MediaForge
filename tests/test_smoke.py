@@ -41,7 +41,6 @@ def test_skeleton_packages_importable() -> None:
         "mediaforge.infrastructure.persistence",
         "mediaforge.infrastructure.process",
         "mediaforge.infrastructure.engine",
-        "mediaforge.infrastructure.bridge",
         "mediaforge.infrastructure.storage",
         "mediaforge.infrastructure.logging",
         "mediaforge.application",
